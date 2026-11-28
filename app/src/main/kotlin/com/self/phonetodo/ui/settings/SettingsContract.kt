@@ -1,0 +1,86 @@
+package com.self.phonetodo.ui.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import com.self.phonetodo.model.AppSettings
+import com.self.phonetodo.model.TodoData
+import com.self.phonetodo.update.ReleaseUpdateInfo
+
+/** Immutable UI state contract for [SettingsScreen]. */
+data class SettingsUiState(
+    val settings: AppSettings,
+    val todoData: TodoData,
+    val hasSavedGithubToken: Boolean,
+    val isMonitorRunning: Boolean,
+    val latestRelease: ReleaseUpdateInfo?,
+)
+
+/** Explicit action contract for [SettingsScreen] — keeps `ui` completely decoupled from `reminder`. */
+data class SettingsActions(
+    val onReleaseChecked: (ReleaseUpdateInfo?) -> Unit,
+    val onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    val onToggleKeepAlive: (Boolean) -> Unit,
+    val onPreviewUnlockBanner: () -> Unit,
+    val onGithubConnectAndSync: suspend (repo: String, token: String) -> Result<String>,
+    val onGithubSyncNow: suspend () -> Result<String>,
+    val onGithubDisconnect: () -> Unit,
+    val onSendTestNotification: (strong: Boolean) -> Unit,
+    val onScheduleDelayedStrongTest: () -> Unit,
+    val onOpenImport: () -> Unit,
+    val onBack: () -> Unit,
+)
+
+@Composable
+internal fun sleekSwitchColors(): SwitchColors {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return SwitchDefaults.colors(
+        checkedThumbColor = Color.White,
+        checkedTrackColor = MaterialTheme.colorScheme.primary,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = if (isDark) Color(0xFFDCE4E2) else Color.White,
+        uncheckedTrackColor = if (isDark) Color(0xFF2D3740) else Color(0xFFD9E0DC),
+        uncheckedBorderColor = if (isDark) Color(0xFF53626E) else Color(0xFFB6C1BC),
+    )
+}
+
+@Composable
+internal fun SettingsGroup(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content()
+            }
+        }
+    }
+}

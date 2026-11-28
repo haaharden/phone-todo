@@ -1,5 +1,6 @@
 package com.self.phonetodo.widget
 
+import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -26,10 +27,10 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.self.phonetodo.MainActivity
-import com.self.phonetodo.PhoneTodoApp
 import com.self.phonetodo.data.UsageRepository
-import com.self.phonetodo.reminder.ReminderCalculator
+import com.self.phonetodo.domain.ReminderCalculator
+import com.self.phonetodo.model.PhoneTodoComponentNames
+import com.self.phonetodo.model.PhoneTodoRuntimeHost
 
 private data class WidgetTodoRow(
     val title: String,
@@ -39,19 +40,21 @@ private data class WidgetTodoRow(
 class PhoneTodoWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val app = context.applicationContext as PhoneTodoApp
+        val host = context.applicationContext as PhoneTodoRuntimeHost
         val now = System.currentTimeMillis()
-        val overview = app.usageRepository.refresh(now)
-        val allPending = ReminderCalculator.sortPendingTodos(app.todoRepository.data.value.activeTodos().filter { !it.done })
+        val overview = host.refreshUsageOverview(now)
+        val allPending = ReminderCalculator.sortPendingTodos(host.activePendingTodos())
         val todayTodos = allPending.filter { ReminderCalculator.isTodayTodo(it, now) }
         val rows = todayTodos.take(4).map { t ->
             val urgent = ReminderCalculator.isPastCarryover(t, now) ||
                 (t.reminder != null && ReminderCalculator.isFiredOrOverdue(t.reminder, now))
             WidgetTodoRow(title = t.text, isUrgentRed = urgent)
         }
+        val mainComponent = ComponentName(context.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
 
         provideContent {
             WidgetContent(
+                mainComponent = mainComponent,
                 unlocks = overview.todayUnlocks,
                 screenTime = UsageRepository.formatDurationShort(overview.todayScreenMillis),
                 todayCount = todayTodos.size,
@@ -62,6 +65,7 @@ class PhoneTodoWidget : GlanceAppWidget() {
 
     @Composable
     private fun WidgetContent(
+        mainComponent: ComponentName,
         unlocks: Int,
         screenTime: String,
         todayCount: Int,
@@ -72,7 +76,7 @@ class PhoneTodoWidget : GlanceAppWidget() {
                 .fillMaxSize()
                 .cornerRadius(22.dp)
                 .background(Color(0xEB0F1316))
-                .clickable(actionStartActivity<MainActivity>())
+                .clickable(actionStartActivity(mainComponent))
                 .padding(16.dp),
             verticalAlignment = Alignment.Top,
         ) {

@@ -3,13 +3,13 @@ package com.self.phonetodo.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.self.phonetodo.PhoneTodoApp
+import com.self.phonetodo.model.PhoneTodoRuntimeHost
 import kotlin.math.abs
 
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as? PhoneTodoApp ?: return
+        val host = context.applicationContext as? PhoneTodoRuntimeHost ?: return
         when (intent.action) {
             ACTION_TEST_STRONG_ALERT -> {
                 StrongAlertAudioController.acquireCpuWakeLockBriefly(context)
@@ -24,7 +24,7 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_FIRE_REMINDER -> {
                 val firedAt = intent.getLongExtra(EXTRA_FIRED_AT, System.currentTimeMillis())
-                val todo = app.todoRepository.data.value.activeTodos().firstOrNull { it.id == todoId }
+                val todo = host.findActiveTodo(todoId)
                 val expectedAt = todo?.reminder?.nextAt
                 // Ignore stale alarms if the user already rescheduled/cleared/completed this todo
                 if (todo != null && !todo.done && expectedAt != null && abs(expectedAt - firedAt) <= 10_000L) {
@@ -32,16 +32,16 @@ class ReminderReceiver : BroadcastReceiver() {
                         StrongAlertAudioController.acquireCpuWakeLockBriefly(context)
                     }
                     NotificationHelper.showTodoReminder(context, todo, late = false, delayMs = 0L)
-                    app.todoRepository.advanceReminderAfterFired(todo.id, expectedAt)
+                    host.advanceReminderAfterFired(todo.id, expectedAt)
                 }
             }
 
             ACTION_MARK_DONE -> {
                 StrongAlertAudioController.stop(todoId)
                 StrongAlertOverlayController.dismiss(todoId)
-                val todo = app.todoRepository.data.value.activeTodos().firstOrNull { it.id == todoId }
+                val todo = host.findActiveTodo(todoId)
                 if (todo != null && !todo.done) {
-                    app.todoRepository.toggleTodoDone(todoId)
+                    host.toggleTodoDone(todoId)
                 }
                 NotificationHelper.cancelReminderNotification(context, notifId)
             }
@@ -49,7 +49,7 @@ class ReminderReceiver : BroadcastReceiver() {
             ACTION_SNOOZE_10M -> {
                 StrongAlertAudioController.stop(todoId)
                 StrongAlertOverlayController.dismiss(todoId)
-                app.todoRepository.snoozeReminder(todoId, 10L)
+                host.snoozeReminder(todoId, 10L)
                 NotificationHelper.cancelReminderNotification(context, notifId)
             }
 

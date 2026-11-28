@@ -9,7 +9,7 @@ import android.content.IntentFilter
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
-import com.self.phonetodo.PhoneTodoApp
+import com.self.phonetodo.model.PhoneTodoRuntimeHost
 import com.self.phonetodo.reminder.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,31 +41,29 @@ class PhoneTodoForegroundService : Service() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val app = applicationContext as? PhoneTodoApp ?: return
+            val host = applicationContext as? PhoneTodoRuntimeHost ?: return
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     awaitingUnlock = true
                     unlockProbeJob?.cancel()
-                    app.usageRepository.recordScreenOff()
-                    app.unlockBannerController.dismissAnimated()
-                    app.refreshWidgetAsync()
+                    host.onScreenOff()
                 }
 
                 Intent.ACTION_USER_PRESENT -> {
-                    handlePhoneUnlocked(app)
+                    handlePhoneUnlocked(host)
                 }
 
                 Intent.ACTION_SCREEN_ON -> {
-                    app.reminderScheduler.syncAll(fireMissed = true)
+                    host.syncReminders(fireMissed = true)
                     // Probe keyguard state on Xiaomi HyperOS in case direct fingerprint unlock
                     // or no-lock-screen bypasses ACTION_USER_PRESENT
-                    probeKeyguardUnlock(app)
+                    probeKeyguardUnlock(host)
                 }
             }
         }
     }
 
-    private fun probeKeyguardUnlock(app: PhoneTodoApp) {
+    private fun probeKeyguardUnlock(host: PhoneTodoRuntimeHost) {
         unlockProbeJob?.cancel()
         unlockProbeJob = scope.launch {
             val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
@@ -75,7 +73,7 @@ class PhoneTodoForegroundService : Service() {
                 if (!awaitingUnlock) return@launch
                 if (!pm.isInteractive) return@launch
                 if (!km.isKeyguardLocked) {
-                    handlePhoneUnlocked(app)
+                    handlePhoneUnlocked(host)
                     return@launch
                 }
             }
@@ -83,28 +81,25 @@ class PhoneTodoForegroundService : Service() {
     }
 
     @Synchronized
-    private fun handlePhoneUnlocked(app: PhoneTodoApp) {
+    private fun handlePhoneUnlocked(host: PhoneTodoRuntimeHost) {
         val now = System.currentTimeMillis()
         if (now - lastUnlockHandledAt < 2_000L) return
         lastUnlockHandledAt = now
         awaitingUnlock = false
         unlockProbeJob?.cancel()
-
-        app.usageRepository.recordUnlock(now)
-        app.unlockBannerController.onPhoneUnlocked(forcePreview = false)
-        app.refreshWidgetAsync()
+        host.onPhoneUnlocked(now)
     }
 
     override fun onCreate() {
         super.onCreate()
         _isRunning.value = true
         NotificationHelper.ensureChannels(this)
-        val app = applicationContext as PhoneTodoApp
+        val host = applicationContext as? PhoneTodoRuntimeHost
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         awaitingUnlock = !pm.isInteractive || km.isKeyguardLocked
-        app.usageRepository.ensureActiveSessionIfInteractive(pm.isInteractive && !km.isKeyguardLocked)
+        host?.ensureUsageActiveIfInteractive(pm.isInteractive && !km.isKeyguardLocked)
 
         registerScreenReceiver()
         startPeriodicTick()
@@ -143,9 +138,7 @@ class PhoneTodoForegroundService : Service() {
         scope.launch {
             while (isActive) {
                 delay(60_000L)
-                val app = applicationContext as PhoneTodoApp
-                app.usageRepository.refresh()
-                app.reminderScheduler.syncAll(fireMissed = true)
+                (applicationContext as? PhoneTodoRuntimeHost)?.onPeriodicTick()
             }
         }
     }

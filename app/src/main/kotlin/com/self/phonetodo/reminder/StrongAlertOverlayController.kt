@@ -15,7 +15,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.self.phonetodo.PhoneTodoApp
+import com.self.phonetodo.model.PhoneTodoRuntimeHost
 
 /**
  * High-contrast floating alarm alert card rendered via TYPE_APPLICATION_OVERLAY as a resilient
@@ -149,9 +149,9 @@ object StrongAlertOverlayController {
                 }
                 setOnClickListener {
                     StrongAlertAudioController.stop(todoId)
-                    val app = appCtx as? PhoneTodoApp
+                    val host = appCtx as? PhoneTodoRuntimeHost
                     if (todoId.isNotBlank() && !todoId.startsWith("test_reminder_")) {
-                        app?.todoRepository?.snoozeReminder(todoId, 10L)
+                        host?.snoozeReminder(todoId, 10L)
                     }
                     NotificationHelper.cancelReminderNotification(appCtx, notifId)
                     dismiss(todoId)
@@ -167,11 +167,11 @@ object StrongAlertOverlayController {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
                     StrongAlertAudioController.stop(todoId)
-                    val app = appCtx as? PhoneTodoApp
+                    val host = appCtx as? PhoneTodoRuntimeHost
                     if (todoId.isNotBlank() && !todoId.startsWith("test_reminder_")) {
-                        val existing = app?.todoRepository?.data?.value?.activeTodos()?.firstOrNull { it.id == todoId }
+                        val existing = host?.findActiveTodo(todoId)
                         if (existing != null && !existing.done) {
-                            app.todoRepository.toggleTodoDone(todoId)
+                            host.toggleTodoDone(todoId)
                         }
                     }
                     NotificationHelper.cancelReminderNotification(appCtx, notifId)

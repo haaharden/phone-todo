@@ -7,7 +7,7 @@ import com.self.phonetodo.model.Repeat
 import com.self.phonetodo.model.RepeatKind
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.TodoData
-import com.self.phonetodo.reminder.ReminderCalculator
+import com.self.phonetodo.domain.ReminderCalculator
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement

@@ -2,6 +2,7 @@ package com.self.phonetodo.sync
 
 import com.self.phonetodo.data.SettingsRepository
 import com.self.phonetodo.data.TodoRepository
+import com.self.phonetodo.domain.SyncMerger
 import com.self.phonetodo.model.TodoData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex

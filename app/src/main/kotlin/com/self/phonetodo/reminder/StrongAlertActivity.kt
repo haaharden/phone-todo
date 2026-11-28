@@ -45,7 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.self.phonetodo.PhoneTodoApp
+import com.self.phonetodo.model.PhoneTodoRuntimeHost
 import com.self.phonetodo.model.ThemeMode
 import com.self.phonetodo.ui.theme.DialAmberDark
 import com.self.phonetodo.ui.theme.ObsidianGround
@@ -130,9 +130,9 @@ class StrongAlertActivity : ComponentActivity() {
                                         val currentNotifId = notifIdState
                                         StrongAlertAudioController.stop(currentId)
                                         StrongAlertOverlayController.dismiss(currentId)
-                                        val app = application as PhoneTodoApp
+                                        val host = application as? PhoneTodoRuntimeHost
                                         if (currentId.isNotBlank() && !currentId.startsWith("test_reminder_")) {
-                                            app.todoRepository.snoozeReminder(currentId, 10L)
+                                            host?.snoozeReminder(currentId, 10L)
                                         }
                                         if (currentNotifId > 0) {
                                             NotificationHelper.cancelReminderNotification(this@StrongAlertActivity, currentNotifId)
@@ -152,11 +152,11 @@ class StrongAlertActivity : ComponentActivity() {
                                         val currentNotifId = notifIdState
                                         StrongAlertAudioController.stop(currentId)
                                         StrongAlertOverlayController.dismiss(currentId)
-                                        val app = application as PhoneTodoApp
+                                        val host = application as? PhoneTodoRuntimeHost
                                         if (currentId.isNotBlank() && !currentId.startsWith("test_reminder_")) {
-                                            val existing = app.todoRepository.data.value.activeTodos().firstOrNull { it.id == currentId }
+                                            val existing = host?.findActiveTodo(currentId)
                                             if (existing != null && !existing.done) {
-                                                app.todoRepository.toggleTodoDone(currentId)
+                                                host.toggleTodoDone(currentId)
                                             }
                                         }
                                         if (currentNotifId > 0) {

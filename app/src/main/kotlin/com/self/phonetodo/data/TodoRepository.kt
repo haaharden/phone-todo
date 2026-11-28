@@ -7,9 +7,8 @@ import com.self.phonetodo.model.Reminder
 import com.self.phonetodo.model.RepeatKind
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.TodoData
-import com.self.phonetodo.reminder.ReminderCalculator
-import com.self.phonetodo.sync.GithubSyncManager
-import com.self.phonetodo.sync.SyncMerger
+import com.self.phonetodo.domain.ReminderCalculator
+import com.self.phonetodo.domain.SyncMerger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -165,7 +164,7 @@ class TodoRepository internal constructor(private val dataDir: File) {
         val merged = synchronized(lock) {
             val current = _data.value
             val result = SyncMerger.merge(current, incoming, nowMs).copy(version = DATA_VERSION)
-            if (!GithubSyncManager.isSemanticallyEqual(current, result)) {
+            if (!SyncMerger.isSemanticallyEqual(current, result)) {
                 writeAtomic(result)
                 _data.value = result
                 changed = true

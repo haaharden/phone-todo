@@ -1,4 +1,4 @@
-package com.self.phonetodo.sync
+package com.self.phonetodo.domain
 
 import com.self.phonetodo.model.Category
 import com.self.phonetodo.model.DATA_VERSION
@@ -12,6 +12,13 @@ import com.self.phonetodo.model.TodoData
 object SyncMerger {
 
     const val TOMBSTONE_TTL_MS = 30L * 86_400_000L
+
+    fun isSemanticallyEqual(a: TodoData, b: TodoData): Boolean {
+        if (a.todos != b.todos) return false
+        val catsA = a.categories.map { it.copy(collapsed = false) }
+        val catsB = b.categories.map { it.copy(collapsed = false) }
+        return catsA == catsB
+    }
 
     fun merge(
         local: TodoData,

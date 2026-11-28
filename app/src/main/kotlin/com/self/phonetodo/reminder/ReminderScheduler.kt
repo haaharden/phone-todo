@@ -5,8 +5,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.self.phonetodo.MainActivity
 import com.self.phonetodo.data.TodoRepository
+import com.self.phonetodo.model.PhoneTodoComponentNames
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.TodoData
 
@@ -82,7 +82,8 @@ class ReminderScheduler(
         val showIntent = PendingIntent.getActivity(
             context,
             TEST_STRONG_ALERT_REQ_CODE + 1,
-            Intent(context, MainActivity::class.java).apply {
+            Intent().apply {
+                setClassName(context.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -105,9 +106,10 @@ class ReminderScheduler(
         val showIntent = PendingIntent.getActivity(
             context,
             requestCodeFor(todoId) + 1,
-            Intent(context, MainActivity::class.java).apply {
+            Intent().apply {
+                setClassName(context.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(MainActivity.EXTRA_TODO_ID, todoId)
+                putExtra(PhoneTodoComponentNames.EXTRA_TODO_ID, todoId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

@@ -63,10 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.permission.XiaomiPermissionHelper
-import com.self.phonetodo.reminder.ReminderCalculator
+import com.self.phonetodo.domain.ReminderCalculator
+import com.self.phonetodo.reminder.NotificationHelper
 import com.self.phonetodo.service.PhoneTodoForegroundService
 import com.self.phonetodo.ui.importer.ImportScreen
+import com.self.phonetodo.ui.settings.SettingsActions
 import com.self.phonetodo.ui.settings.SettingsScreen
+import com.self.phonetodo.ui.settings.SettingsUiState
 import com.self.phonetodo.ui.stats.StatsScreen
 import com.self.phonetodo.ui.theme.PhoneToDoTheme
 import com.self.phonetodo.ui.todo.TodoEditorSheet
@@ -553,37 +556,44 @@ private fun PhoneTodoRoot(
                     )
 
                     OverlayPage.SETTINGS -> SettingsScreen(
-                        settings = settings,
-                        todoData = todoData,
-                        hasSavedGithubToken = app.settingsRepository.hasGithubToken(),
-                        isMonitorRunning = isMonitorRunning,
-                        latestRelease = latestRelease,
-                        onReleaseChecked = { latestRelease = it },
-                        onUpdateSettings = { transform -> app.settingsRepository.update(transform) },
-                        onToggleKeepAlive = { enabled ->
-                            app.settingsRepository.update { it.copy(keepAliveServiceEnabled = enabled) }
-                            if (enabled) PhoneTodoForegroundService.start(activity)
-                            else PhoneTodoForegroundService.stop(activity)
-                        },
-                        onPreviewUnlockBanner = {
-                            if (!XiaomiPermissionHelper.hasOverlayPermission(activity)) {
-                                Toast.makeText(activity, "请先开启「显示悬浮窗」权限", Toast.LENGTH_SHORT).show()
-                                XiaomiPermissionHelper.openPermissionPage(activity, "overlay")
-                            } else {
-                                app.unlockBannerController.onPhoneUnlocked(forcePreview = true)
-                            }
-                        },
-                        onGithubConnectAndSync = { repo, token ->
-                            app.githubSyncManager.connectAndSync(repo, token)
-                        },
-                        onGithubSyncNow = { app.githubSyncManager.syncNow() },
-                        onGithubDisconnect = { app.githubSyncManager.disconnect() },
-                        onScheduleDelayedStrongTest = {
-                            app.reminderScheduler.scheduleDelayedTestStrongAlert(15L)
-                            Toast.makeText(activity, "已安排 15 秒后强提醒，请立即锁屏测试", Toast.LENGTH_LONG).show()
-                        },
-                        onOpenImport = { overlayPage = OverlayPage.IMPORT },
-                        onBack = { overlayPage = OverlayPage.NONE },
+                        state = SettingsUiState(
+                            settings = settings,
+                            todoData = todoData,
+                            hasSavedGithubToken = app.settingsRepository.hasGithubToken(),
+                            isMonitorRunning = isMonitorRunning,
+                            latestRelease = latestRelease,
+                        ),
+                        actions = SettingsActions(
+                            onReleaseChecked = { latestRelease = it },
+                            onUpdateSettings = { transform -> app.settingsRepository.update(transform) },
+                            onToggleKeepAlive = { enabled ->
+                                app.settingsRepository.update { it.copy(keepAliveServiceEnabled = enabled) }
+                                if (enabled) PhoneTodoForegroundService.start(activity)
+                                else PhoneTodoForegroundService.stop(activity)
+                            },
+                            onPreviewUnlockBanner = {
+                                if (!XiaomiPermissionHelper.hasOverlayPermission(activity)) {
+                                    Toast.makeText(activity, "请先开启「显示悬浮窗」权限", Toast.LENGTH_SHORT).show()
+                                    XiaomiPermissionHelper.openPermissionPage(activity, "overlay")
+                                } else {
+                                    app.unlockBannerController.onPhoneUnlocked(forcePreview = true)
+                                }
+                            },
+                            onGithubConnectAndSync = { repo, token ->
+                                app.githubSyncManager.connectAndSync(repo, token)
+                            },
+                            onGithubSyncNow = { app.githubSyncManager.syncNow() },
+                            onGithubDisconnect = { app.githubSyncManager.disconnect() },
+                            onSendTestNotification = { strong ->
+                                NotificationHelper.sendTestNotification(activity, strong = strong)
+                            },
+                            onScheduleDelayedStrongTest = {
+                                app.reminderScheduler.scheduleDelayedTestStrongAlert(15L)
+                                Toast.makeText(activity, "已安排 15 秒后强提醒，请立即锁屏测试", Toast.LENGTH_LONG).show()
+                            },
+                            onOpenImport = { overlayPage = OverlayPage.IMPORT },
+                            onBack = { overlayPage = OverlayPage.NONE },
+                        ),
                     )
 
                     OverlayPage.NONE -> Unit

@@ -20,9 +20,9 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.self.phonetodo.MainActivity
 import com.self.phonetodo.data.SettingsRepository
 import com.self.phonetodo.data.UsageRepository
+import com.self.phonetodo.model.PhoneTodoComponentNames
 import com.self.phonetodo.model.AppSettings
 import com.self.phonetodo.reminder.NotificationHelper
 import java.time.LocalTime
@@ -284,9 +284,10 @@ class UnlockBannerController(
     private fun openStatsScreen() {
         runCatching {
             context.startActivity(
-                Intent(context, MainActivity::class.java).apply {
+                Intent().apply {
+                    setClassName(context.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(MainActivity.EXTRA_OPEN_TAB, "stats")
+                    putExtra(PhoneTodoComponentNames.EXTRA_OPEN_TAB, "stats")
                 },
             )
         }

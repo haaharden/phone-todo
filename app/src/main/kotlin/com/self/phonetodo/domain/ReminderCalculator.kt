@@ -1,4 +1,4 @@
-package com.self.phonetodo.reminder
+package com.self.phonetodo.domain
 
 import com.self.phonetodo.model.Reminder
 import com.self.phonetodo.model.Repeat

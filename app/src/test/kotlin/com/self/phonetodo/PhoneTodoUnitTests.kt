@@ -9,9 +9,9 @@ import com.self.phonetodo.model.RepeatKind
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.TodoData
 import com.self.phonetodo.reminder.NotificationHelper
-import com.self.phonetodo.reminder.ReminderCalculator
+import com.self.phonetodo.domain.ReminderCalculator
 import com.self.phonetodo.sync.GithubSyncManager
-import com.self.phonetodo.sync.SyncMerger
+import com.self.phonetodo.domain.SyncMerger
 import com.self.phonetodo.ui.components.CIRCULAR_LOOP_REPEATS
 import com.self.phonetodo.ui.components.circularInitialIndex
 import com.self.phonetodo.ui.components.nearestCircularTargetIndex

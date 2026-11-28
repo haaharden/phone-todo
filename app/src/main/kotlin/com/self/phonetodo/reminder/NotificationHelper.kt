@@ -14,9 +14,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import com.self.phonetodo.MainActivity
 import com.self.phonetodo.R
 import com.self.phonetodo.data.UsageRepository
+import com.self.phonetodo.model.PhoneTodoComponentNames
 import com.self.phonetodo.model.RepeatKind
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.TodoData
@@ -104,9 +104,10 @@ object NotificationHelper {
         val openIntent = PendingIntent.getActivity(
             context,
             1002,
-            Intent(context, MainActivity::class.java).apply {
+            Intent().apply {
+                setClassName(context.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(MainActivity.EXTRA_OPEN_TAB, "stats")
+                putExtra(PhoneTodoComponentNames.EXTRA_OPEN_TAB, "stats")
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -166,7 +167,8 @@ object NotificationHelper {
         val openAppIntent = PendingIntent.getActivity(
             appCtx,
             notifId,
-            Intent(appCtx, MainActivity::class.java).apply {
+            Intent().apply {
+                setClassName(appCtx.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra("todoId", todo.id)
             },
