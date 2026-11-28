@@ -177,7 +177,7 @@ fun TodoScreen(
             )
         }
 
-        // 4. Native HorizontalPager (swipe left/right smoothly between Today and All) with soft top/bottom edge fades
+        // 4. Native HorizontalPager (swipe left/right smoothly between Today and All)
         val bgColor = MaterialTheme.colorScheme.background
         Box(
             modifier = Modifier
@@ -223,16 +223,9 @@ fun TodoScreen(
 
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .background(Brush.verticalGradient(listOf(bgColor, Color.Transparent))),
-            )
-            Box(
-                modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(30.dp)
+                    .height(24.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, bgColor))),
             )
         }
@@ -282,7 +275,7 @@ private fun TodayTodoPage(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 112.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Zone 1: Past Carryover (items from before today that remain unchecked)
@@ -418,7 +411,7 @@ private fun AllTodoPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 112.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Category Filter Row

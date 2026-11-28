@@ -518,15 +518,13 @@ private fun PhoneTodoRoot(
             }
         }
 
-        // Floating Translucent Capsule Bottom Dock with spring-sliding thumb + bouncy Circular Primary FAB
-        Row(
+        // Floating Translucent Capsule Bottom Dock (permanently centered) + independent trailing Circular FAB
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
                 .fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             AppleFloatingDock(
                 currentTab = currentTab,
@@ -536,39 +534,38 @@ private fun PhoneTodoRoot(
                         currentTab = next
                     }
                 },
+                modifier = Modifier.align(Alignment.Center),
             )
 
             AnimatedVisibility(
                 visible = currentTab == MainTab.TODOS,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = TodoMotion.SpringSnappy),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = TodoMotion.SpringSnappy),
+                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.82f, animationSpec = TodoMotion.SpringSnappy),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.82f, animationSpec = TodoMotion.SpringSnappy),
+                modifier = Modifier.align(Alignment.CenterEnd),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(14.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shadowElevation = 8.dp,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .applePress(
-                                scaleDown = 0.90f,
-                                hapticTick = false,
-                                onClick = {
-                                    TodoHaptics.confirm(view)
-                                    editingTodo = null
-                                    showEditorSheet = true
-                                },
-                            ),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = "新建待办",
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .applePress(
+                            scaleDown = 0.90f,
+                            hapticTick = false,
+                            onClick = {
+                                TodoHaptics.confirm(view)
+                                editingTodo = null
+                                showEditorSheet = true
+                            },
+                        ),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "新建待办",
+                            modifier = Modifier.size(24.dp),
+                        )
                     }
                 }
             }
@@ -741,8 +738,10 @@ private fun PhoneTodoRoot(
 private fun AppleFloatingDock(
     currentTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
+        modifier = modifier,
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),

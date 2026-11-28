@@ -20,8 +20,8 @@ android {
     applicationId = "com.self.phonetodo"
     minSdk = 29
     targetSdk = 35
-    versionCode = 24
-    versionName = "1.3.11"
+    versionCode = 25
+    versionName = "1.3.12"
   }
 
   signingConfigs {
