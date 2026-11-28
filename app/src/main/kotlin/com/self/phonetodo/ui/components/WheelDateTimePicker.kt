@@ -1,9 +1,11 @@
 package com.self.phonetodo.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,14 +123,18 @@ fun WheelDateTimePicker(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = TodoMotion.SpringSizeSmooth),
     ) {
+        val headerView = LocalView.current
         Column(modifier = Modifier.fillMaxWidth()) {
             // Precision mode switcher strip: tap date to expand/collapse Year-Month-Day wheels
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
+                        TodoHaptics.tick(headerView)
                         onInteract()
                         expandYearMonthDay = !expandYearMonthDay
                     }
@@ -379,7 +385,9 @@ private fun WheelColumn(
         }
     }
 
-    // Live emission as the user drags or flings the wheel (never dropped, always accurate even on immediate Save tap)
+    val wheelView = LocalView.current
+
+    // Live emission as the user drags or flings the wheel + crisp mechanical CLOCK_TICK haptic on every detent
     LaunchedEffect(listState) {
         snapshotFlow { centeredVirtualIndex }
             .distinctUntilChanged()
@@ -387,6 +395,7 @@ private fun WheelColumn(
                 val logicalIdx = virtualToLogicalIndex(virtualIdx, latestItemCount, latestIsCircular)
                 if (!isProgrammaticScroll && logicalIdx in 0 until latestItemCount && logicalIdx != latestSelectedIndex) {
                     lastReportedFromScroll = logicalIdx
+                    TodoHaptics.tick(wheelView)
                     latestOnSelected(logicalIdx)
                 }
             }

@@ -1,8 +1,12 @@
 package com.self.phonetodo.ui.todo
-import androidx.activity.compose.BackHandler
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -11,58 +15,46 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.self.phonetodo.data.UsageRepository
-import com.self.phonetodo.model.AppSettings
-import com.self.phonetodo.model.Category
-import com.self.phonetodo.model.Todo
-import com.self.phonetodo.model.TodoData
-import com.self.phonetodo.model.UsageOverview
 import com.self.phonetodo.domain.ReminderCalculator
-import kotlinx.coroutines.launch
+import com.self.phonetodo.model.AppSettings
+import com.self.phonetodo.model.Todo
+import com.self.phonetodo.model.UsageOverview
+import com.self.phonetodo.ui.components.AnimatedTodoCheckbox
+import com.self.phonetodo.ui.components.TodoHaptics
+import com.self.phonetodo.ui.components.TodoMotion
+import com.self.phonetodo.ui.components.applePress
 
 @Composable
 internal fun TodoPaperSheet(
@@ -79,6 +71,7 @@ internal fun TodoPaperSheet(
     dimSurface: Boolean = false,
     isCarryoverZone: Boolean = false,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val errorTint = MaterialTheme.colorScheme.error
     val containerColor = when {
         dimSurface -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
@@ -94,8 +87,10 @@ internal fun TodoPaperSheet(
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         border = BorderStroke(0.5.dp, borderColor),
+        shadowElevation = if (!isDark && !dimSurface) 1.5.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = TodoMotion.SpringSizeSmooth)
             .then(
                 if (isCarryoverZone) {
                     Modifier
@@ -167,11 +162,31 @@ internal fun ScopeTabHeader(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (selected) 24.dp else 0.dp,
+        animationSpec = TodoMotion.SpringDpSnappy,
+        label = "scopeIndicatorWidth",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "scopeTitleColor",
+    )
+    val countColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        animationSpec = tween(180),
+        label = "scopeCountColor",
+    )
+
     Column(
         modifier = Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
-            onClick = onClick,
+            onClick = {
+                if (!selected) TodoHaptics.tick(view)
+                onClick()
+            },
         ),
         horizontalAlignment = Alignment.Start,
     ) {
@@ -180,19 +195,19 @@ internal fun ScopeTabHeader(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = titleColor,
             )
             Spacer(Modifier.width(5.dp))
             Text(
                 text = "$count",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                color = countColor,
             )
         }
         Spacer(Modifier.height(5.dp))
         Box(
             modifier = Modifier
-                .width(if (selected) 24.dp else 0.dp)
+                .width(indicatorWidth)
                 .height(2.dp)
                 .clip(RoundedCornerShape(1.dp))
                 .background(MaterialTheme.colorScheme.primary),
@@ -206,20 +221,37 @@ internal fun CategoryPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        animationSpec = tween(180),
+        label = "categoryPillBg",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "categoryPillText",
+    )
+
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            .background(bgColor)
+            .applePress(
+                scaleDown = 0.94f,
+                hapticTick = false,
+                onClick = {
+                    TodoHaptics.tick(view)
+                    onClick()
+                },
             )
-            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = textColor,
         )
     }
 }
@@ -233,6 +265,11 @@ internal fun WatchDialTelemetryStrip(
 ) {
     val threshold = settings.dailyUnlockWarningThreshold.coerceAtLeast(1)
     val unlockRatio = (overview.todayUnlocks.toFloat() / threshold.toFloat()).coerceIn(0f, 1f)
+    val animatedRatio by animateFloatAsState(
+        targetValue = if (unlockRatio > 0f) unlockRatio.coerceAtLeast(0.03f) else 0f,
+        animationSpec = TodoMotion.SpringSmooth,
+        label = "unlockRatioBar",
+    )
     val warnUnlock = overview.todayUnlocks >= threshold
     val warnTime = (overview.todayScreenMillis / 60_000L) >= settings.dailyScreenMinutesWarningThreshold
     val accent = if (warnUnlock || warnTime) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
@@ -240,11 +277,7 @@ internal fun WatchDialTelemetryStrip(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
+            .applePress(scaleDown = 0.985f, onClick = onClick),
     ) {
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -296,10 +329,10 @@ internal fun WatchDialTelemetryStrip(
                 .clip(RoundedCornerShape(1.dp))
                 .background(MaterialTheme.colorScheme.outlineVariant),
         ) {
-            if (unlockRatio > 0f) {
+            if (animatedRatio > 0.005f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(unlockRatio.coerceAtLeast(0.03f))
+                        .fillMaxWidth(animatedRatio)
                         .height(2.dp)
                         .background(accent),
                 )
@@ -320,6 +353,15 @@ internal fun TodoPaperRow(
     val isPast = !todo.done && ReminderCalculator.isPastCarryover(todo, nowMillis)
     val isFiredRed = !todo.done && (isPast || (reminder != null && ReminderCalculator.isFiredOrOverdue(reminder, nowMillis)))
     val pastUnscheduledText = if (isPast && reminder == null) ReminderCalculator.pastUnscheduledLabel(todo, nowMillis) else null
+    val titleColor by animateColorAsState(
+        targetValue = if (todo.done) {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(200),
+        label = "todoTitleColor",
+    )
 
     Row(
         modifier = Modifier
@@ -328,40 +370,20 @@ internal fun TodoPaperRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(22.dp)
-                .clip(CircleShape)
-                .then(
-                    if (todo.done) {
-                        Modifier.background(MaterialTheme.colorScheme.primary)
-                    } else {
-                        Modifier.border(
-                            width = 1.6.dp,
-                            color = when {
-                                isFiredRed -> MaterialTheme.colorScheme.error
-                                todo.pinned -> MaterialTheme.colorScheme.secondary
-                                else -> MaterialTheme.colorScheme.outline
-                            },
-                            shape = CircleShape,
-                        )
-                    },
-                )
-                .clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (todo.done) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = "已完成",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
+        AnimatedTodoCheckbox(
+            checked = todo.done,
+            checkedFillColor = MaterialTheme.colorScheme.primary,
+            checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+            uncheckedBorderColor = when {
+                isFiredRed -> MaterialTheme.colorScheme.error
+                todo.pinned -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.outline
+            },
+            onToggle = onToggle,
+            modifier = Modifier.padding(top = 1.dp),
+        )
 
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
 
         Column(
             modifier = Modifier.weight(1f),
@@ -380,11 +402,7 @@ internal fun TodoPaperRow(
                 Text(
                     text = todo.text,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (todo.done) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = titleColor,
                     textDecoration = if (todo.done) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,

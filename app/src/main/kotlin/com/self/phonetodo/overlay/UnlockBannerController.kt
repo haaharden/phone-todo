@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.self.phonetodo.data.SettingsRepository
@@ -204,14 +205,18 @@ class UnlockBannerController(
 
         val added = runCatching {
             capsule.alpha = 0f
-            capsule.translationY = -24.dp().toFloat()
+            capsule.scaleX = 0.78f
+            capsule.scaleY = 0.84f
+            capsule.translationY = -20.dp().toFloat()
             windowManager.addView(capsule, params)
             currentView = capsule
             capsule.animate()
                 .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
                 .translationY(0f)
-                .setDuration(220)
-                .setInterpolator(DecelerateInterpolator(1.8f))
+                .setDuration(290)
+                .setInterpolator(OvershootInterpolator(1.18f))
                 .start()
             scheduleAutoDismiss(settings.unlockBannerAutoDismissSeconds)
             true
@@ -262,8 +267,11 @@ class UnlockBannerController(
         currentView = null
         v.animate()
             .alpha(0f)
-            .translationY(-32f)
-            .setDuration(160)
+            .scaleX(0.86f)
+            .scaleY(0.88f)
+            .translationY(-26f)
+            .setDuration(170)
+            .setInterpolator(DecelerateInterpolator(1.6f))
             .setListener(
                 object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {

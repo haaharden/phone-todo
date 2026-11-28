@@ -10,25 +10,38 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -58,14 +71,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.self.phonetodo.domain.ReminderCalculator
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.permission.XiaomiPermissionHelper
-import com.self.phonetodo.domain.ReminderCalculator
 import com.self.phonetodo.reminder.NotificationHelper
 import com.self.phonetodo.service.PhoneTodoForegroundService
+import com.self.phonetodo.ui.components.TodoHaptics
+import com.self.phonetodo.ui.components.TodoMotion
+import com.self.phonetodo.ui.components.applePress
 import com.self.phonetodo.ui.importer.ImportScreen
 import com.self.phonetodo.ui.settings.SettingsActions
 import com.self.phonetodo.ui.settings.SettingsScreen
@@ -192,8 +211,13 @@ private fun PhoneTodoRoot(
     val isMonitorRunning by PhoneTodoForegroundService.isRunning.collectAsState()
     val scope = rememberCoroutineScope()
 
+    val view = LocalView.current
     var currentTab by remember { mutableStateOf(MainTab.TODOS) }
     var overlayPage by remember { mutableStateOf(OverlayPage.NONE) }
+    var lastOverlayPage by remember { mutableStateOf(OverlayPage.SETTINGS) }
+    if (overlayPage != OverlayPage.NONE) {
+        lastOverlayPage = overlayPage
+    }
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
     var latestRelease by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -288,15 +312,31 @@ private fun PhoneTodoRoot(
         "${currentLocalDate.monthValue}月${currentLocalDate.dayOfMonth}日  $wd"
     }
 
+    val overlayVisible = overlayPage != OverlayPage.NONE
+    val mainScale by animateFloatAsState(
+        targetValue = if (overlayVisible) 0.955f else 1f,
+        animationSpec = TodoMotion.SpringSmooth,
+        label = "todoMainScale",
+    )
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (overlayVisible) 0.24f else 0f,
+        animationSpec = tween(220),
+        label = "todoScrimAlpha",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Main app layer (kept mounted when Settings/Import open so tab, pager page, and scroll state survive)
+        // Main app layer (kept mounted & gently recessed when Settings/Import slide over)
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = mainScale
+                    scaleY = mainScale
+                }
                 .statusBarsPadding(),
         ) {
             // Editorial Top Header (calm, left-aligned, generous breathing room)
@@ -323,6 +363,7 @@ private fun PhoneTodoRoot(
                 if (settings.githubSyncEnabled) {
                     IconButton(
                         onClick = {
+                            TodoHaptics.tap(view)
                             scope.launch {
                                 val res = app.githubSyncManager.syncNow()
                                 val msg = res.getOrElse { it.message ?: "同步失败" }
@@ -338,7 +379,12 @@ private fun PhoneTodoRoot(
                     }
                 }
 
-                IconButton(onClick = { overlayPage = OverlayPage.SETTINGS }) {
+                IconButton(
+                    onClick = {
+                        TodoHaptics.tap(view)
+                        overlayPage = OverlayPage.SETTINGS
+                    },
+                ) {
                     Box {
                         Icon(
                             Icons.Rounded.Settings,
@@ -472,7 +518,7 @@ private fun PhoneTodoRoot(
             }
         }
 
-        // Floating Translucent Capsule Bottom Dock + Circular Primary FAB
+        // Floating Translucent Capsule Bottom Dock with spring-sliding thumb + bouncy Circular Primary FAB
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -482,59 +528,73 @@ private fun PhoneTodoRoot(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 8.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DockPillButton(
-                        label = "待办",
-                        selected = currentTab == MainTab.TODOS,
-                        onClick = { currentTab = MainTab.TODOS },
-                    )
-                    DockPillButton(
-                        label = "统计",
-                        selected = currentTab == MainTab.STATS,
-                        onClick = { currentTab = MainTab.STATS },
-                    )
-                }
-            }
+            AppleFloatingDock(
+                currentTab = currentTab,
+                onSelectTab = { next ->
+                    if (next != currentTab) {
+                        TodoHaptics.tick(view)
+                        currentTab = next
+                    }
+                },
+            )
 
-            if (currentTab == MainTab.TODOS) {
-                Spacer(Modifier.width(14.dp))
-                Surface(
-                    onClick = {
-                        editingTodo = null
-                        showEditorSheet = true
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.size(52.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "新建待办",
-                            modifier = Modifier.size(24.dp),
-                        )
+            AnimatedVisibility(
+                visible = currentTab == MainTab.TODOS,
+                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = TodoMotion.SpringSnappy),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = TodoMotion.SpringSnappy),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(14.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .applePress(
+                                scaleDown = 0.90f,
+                                hapticTick = false,
+                                onClick = {
+                                    TodoHaptics.confirm(view)
+                                    editingTodo = null
+                                    showEditorSheet = true
+                                },
+                            ),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "新建待办",
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Secondary full-screen overlay pages with layered back-gesture support (Import -> Settings -> Home)
-        if (overlayPage != OverlayPage.NONE) {
+        // Depth scrim behind sliding overlay pages
+        if (scrimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha)),
+            )
+        }
+
+        // Secondary full-screen overlay pages with Apple layered spring push/pop & back-gesture support
+        if (overlayVisible) {
             BackHandler {
                 overlayPage = if (overlayPage == OverlayPage.IMPORT) OverlayPage.SETTINGS else OverlayPage.NONE
             }
+        }
+        AnimatedVisibility(
+            visible = overlayVisible,
+            enter = slideInHorizontally(animationSpec = TodoMotion.SpringOffsetPage) { it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(animationSpec = TodoMotion.SpringOffsetPage) { it } + fadeOut(tween(160)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -545,58 +605,64 @@ private fun PhoneTodoRoot(
                         onClick = {},
                     ),
             ) {
-                when (overlayPage) {
-                    OverlayPage.IMPORT -> ImportScreen(
-                        existingTodoIds = todoData.todos.map { it.id }.toSet(),
-                        defaultTimeZone = settings.defaultTimeZone,
-                        onBack = { overlayPage = OverlayPage.SETTINGS },
-                        onConfirmImport = { cats, todos ->
-                            app.todoRepository.bulkImport(cats, todos)
-                        },
-                    )
+                AnimatedContent(
+                    targetState = if (overlayPage != OverlayPage.NONE) overlayPage else lastOverlayPage,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "overlaySubpage",
+                ) { targetPage ->
+                    when (targetPage) {
+                        OverlayPage.IMPORT -> ImportScreen(
+                            existingTodoIds = todoData.todos.map { it.id }.toSet(),
+                            defaultTimeZone = settings.defaultTimeZone,
+                            onBack = { overlayPage = OverlayPage.SETTINGS },
+                            onConfirmImport = { cats, todos ->
+                                app.todoRepository.bulkImport(cats, todos)
+                            },
+                        )
 
-                    OverlayPage.SETTINGS -> SettingsScreen(
-                        state = SettingsUiState(
-                            settings = settings,
-                            todoData = todoData,
-                            hasSavedGithubToken = app.settingsRepository.hasGithubToken(),
-                            isMonitorRunning = isMonitorRunning,
-                            latestRelease = latestRelease,
-                        ),
-                        actions = SettingsActions(
-                            onReleaseChecked = { latestRelease = it },
-                            onUpdateSettings = { transform -> app.settingsRepository.update(transform) },
-                            onToggleKeepAlive = { enabled ->
-                                app.settingsRepository.update { it.copy(keepAliveServiceEnabled = enabled) }
-                                if (enabled) PhoneTodoForegroundService.start(activity)
-                                else PhoneTodoForegroundService.stop(activity)
-                            },
-                            onPreviewUnlockBanner = {
-                                if (!XiaomiPermissionHelper.hasOverlayPermission(activity)) {
-                                    Toast.makeText(activity, "请先开启「显示悬浮窗」权限", Toast.LENGTH_SHORT).show()
-                                    XiaomiPermissionHelper.openPermissionPage(activity, "overlay")
-                                } else {
-                                    app.unlockBannerController.onPhoneUnlocked(forcePreview = true)
-                                }
-                            },
-                            onGithubConnectAndSync = { repo, token ->
-                                app.githubSyncManager.connectAndSync(repo, token)
-                            },
-                            onGithubSyncNow = { app.githubSyncManager.syncNow() },
-                            onGithubDisconnect = { app.githubSyncManager.disconnect() },
-                            onSendTestNotification = { strong ->
-                                NotificationHelper.sendTestNotification(activity, strong = strong)
-                            },
-                            onScheduleDelayedStrongTest = {
-                                app.reminderScheduler.scheduleDelayedTestStrongAlert(15L)
-                                Toast.makeText(activity, "已安排 15 秒后强提醒，请立即锁屏测试", Toast.LENGTH_LONG).show()
-                            },
-                            onOpenImport = { overlayPage = OverlayPage.IMPORT },
-                            onBack = { overlayPage = OverlayPage.NONE },
-                        ),
-                    )
-
-                    OverlayPage.NONE -> Unit
+                        OverlayPage.SETTINGS, OverlayPage.NONE -> SettingsScreen(
+                            state = SettingsUiState(
+                                settings = settings,
+                                todoData = todoData,
+                                hasSavedGithubToken = app.settingsRepository.hasGithubToken(),
+                                isMonitorRunning = isMonitorRunning,
+                                latestRelease = latestRelease,
+                            ),
+                            actions = SettingsActions(
+                                onReleaseChecked = { latestRelease = it },
+                                onUpdateSettings = { transform -> app.settingsRepository.update(transform) },
+                                onToggleKeepAlive = { enabled ->
+                                    app.settingsRepository.update { it.copy(keepAliveServiceEnabled = enabled) }
+                                    if (enabled) PhoneTodoForegroundService.start(activity)
+                                    else PhoneTodoForegroundService.stop(activity)
+                                },
+                                onPreviewUnlockBanner = {
+                                    if (!XiaomiPermissionHelper.hasOverlayPermission(activity)) {
+                                        Toast.makeText(activity, "请先开启「显示悬浮窗」权限", Toast.LENGTH_SHORT).show()
+                                        XiaomiPermissionHelper.openPermissionPage(activity, "overlay")
+                                    } else {
+                                        app.unlockBannerController.onPhoneUnlocked(forcePreview = true)
+                                    }
+                                },
+                                onGithubConnectAndSync = { repo, token ->
+                                    app.githubSyncManager.connectAndSync(repo, token)
+                                },
+                                onGithubSyncNow = { app.githubSyncManager.syncNow() },
+                                onGithubDisconnect = { app.githubSyncManager.disconnect() },
+                                onSendTestNotification = { strong ->
+                                    NotificationHelper.sendTestNotification(activity, strong = strong)
+                                },
+                                onScheduleDelayedStrongTest = {
+                                    app.reminderScheduler.scheduleDelayedTestStrongAlert(15L)
+                                    Toast.makeText(activity, "已安排 15 秒后强提醒，请立即锁屏测试", Toast.LENGTH_LONG).show()
+                                },
+                                onOpenImport = { overlayPage = OverlayPage.IMPORT },
+                                onBack = { overlayPage = OverlayPage.NONE },
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -672,30 +738,70 @@ private fun PhoneTodoRoot(
 }
 
 @Composable
-private fun DockPillButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun AppleFloatingDock(
+    currentTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 24.dp, vertical = 11.dp),
-        contentAlignment = Alignment.Center,
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 8.dp,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .padding(4.dp)
+                .width(164.dp)
+                .height(44.dp),
+        ) {
+            val segmentWidth = maxWidth / 2
+            val thumbOffset by animateDpAsState(
+                targetValue = if (currentTab == MainTab.TODOS) 0.dp else segmentWidth,
+                animationSpec = TodoMotion.SpringDpSnappy,
+                label = "dockThumbOffset",
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.onBackground),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(MainTab.TODOS to "待办", MainTab.STATS to "统计").forEach { (tab, label) ->
+                    val selected = currentTab == tab
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(180),
+                        label = "dockLabelColor",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectTab(tab) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = textColor,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

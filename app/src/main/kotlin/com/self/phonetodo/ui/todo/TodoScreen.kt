@@ -1,11 +1,10 @@
 package com.self.phonetodo.ui.todo
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,13 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,20 +45,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.self.phonetodo.data.UsageRepository
+import com.self.phonetodo.domain.ReminderCalculator
 import com.self.phonetodo.model.AppSettings
 import com.self.phonetodo.model.Category
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.TodoData
 import com.self.phonetodo.model.UsageOverview
-import com.self.phonetodo.domain.ReminderCalculator
+import com.self.phonetodo.ui.components.TodoHaptics
+import com.self.phonetodo.ui.components.TodoMotion
 import kotlinx.coroutines.launch
 
 @Composable
@@ -84,11 +79,20 @@ fun TodoScreen(
     onRequestOverlayPermission: () -> Unit,
     onRestartMonitor: () -> Unit,
 ) {
+    val view = LocalView.current
     var showNewCatDialog by remember { mutableStateOf(false) }
     var newCatName by remember { mutableStateOf("") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
+    var lastHapticPage by remember { mutableStateOf(0) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != lastHapticPage) {
+            lastHapticPage = pagerState.currentPage
+            TodoHaptics.tick(view)
+        }
+    }
 
     BackHandler(enabled = isTopScreen && !showNewCatDialog && pagerState.currentPage != 0) {
         scope.launch { pagerState.animateScrollToPage(0) }
@@ -173,41 +177,64 @@ fun TodoScreen(
             )
         }
 
-        // 4. Native HorizontalPager (swipe left/right smoothly between Today and All)
-        HorizontalPager(
-            state = pagerState,
+        // 4. Native HorizontalPager (swipe left/right smoothly between Today and All) with soft top/bottom edge fades
+        val bgColor = MaterialTheme.colorScheme.background
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            pageSpacing = 16.dp,
-            verticalAlignment = Alignment.Top,
-        ) { page ->
-            if (page == 0) {
-                TodayTodoPage(
-                    pastCarryover = pastCarryover,
-                    todayOnly = todayOnly,
-                    allPendingCount = allPending.size,
-                    categoryNameMap = categoryNameMap,
-                    nowMillis = nowMillis,
-                    onToggleTodo = onToggleTodo,
-                    onEditTodo = onEditTodo,
-                    onSwitchToAll = { scope.launch { pagerState.animateScrollToPage(1) } },
-                )
-            } else {
-                AllTodoPage(
-                    activeTodos = activeTodos,
-                    activeCategories = activeCategories,
-                    categoryNameMap = categoryNameMap,
-                    selectedCategoryFilter = selectedCategoryFilter,
-                    showDone = settings.showDone,
-                    nowMillis = nowMillis,
-                    onSelectCategoryFilter = onSelectCategoryFilter,
-                    onOpenNewCategory = { showNewCatDialog = true },
-                    onToggleTodo = onToggleTodo,
-                    onEditTodo = onEditTodo,
-                    onToggleShowDone = onToggleShowDone,
-                )
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                pageSpacing = 16.dp,
+                verticalAlignment = Alignment.Top,
+            ) { page ->
+                if (page == 0) {
+                    TodayTodoPage(
+                        pastCarryover = pastCarryover,
+                        todayOnly = todayOnly,
+                        allPendingCount = allPending.size,
+                        categoryNameMap = categoryNameMap,
+                        nowMillis = nowMillis,
+                        onToggleTodo = onToggleTodo,
+                        onEditTodo = onEditTodo,
+                        onSwitchToAll = { scope.launch { pagerState.animateScrollToPage(1) } },
+                    )
+                } else {
+                    AllTodoPage(
+                        activeTodos = activeTodos,
+                        activeCategories = activeCategories,
+                        categoryNameMap = categoryNameMap,
+                        selectedCategoryFilter = selectedCategoryFilter,
+                        showDone = settings.showDone,
+                        nowMillis = nowMillis,
+                        onSelectCategoryFilter = onSelectCategoryFilter,
+                        onOpenNewCategory = { showNewCatDialog = true },
+                        onToggleTodo = onToggleTodo,
+                        onEditTodo = onEditTodo,
+                        onToggleShowDone = {
+                            TodoHaptics.tick(view)
+                            onToggleShowDone()
+                        },
+                    )
+                }
             }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .background(Brush.verticalGradient(listOf(bgColor, Color.Transparent))),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, bgColor))),
+            )
         }
     }
 
@@ -261,7 +288,10 @@ private fun TodayTodoPage(
         // Zone 1: Past Carryover (items from before today that remain unchecked)
         if (pastCarryover.isNotEmpty()) {
             item(key = "past_carryover_zone") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.animateItem(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -308,7 +338,10 @@ private fun TodayTodoPage(
 
         // Zone 2: Today
         item(key = "today_zone") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.animateItem(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (pastCarryover.isNotEmpty()) {
                     Row(
                         modifier = Modifier
@@ -459,7 +492,12 @@ private fun AllTodoPage(
         // Collapsible completed section
         if (done.isNotEmpty()) {
             item(key = "done_section") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .animateItem()
+                        .animateContentSize(animationSpec = TodoMotion.SpringSizeSmooth),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -51,9 +51,9 @@ internal fun sleekSwitchColors(): SwitchColors {
         checkedThumbColor = Color.White,
         checkedTrackColor = MaterialTheme.colorScheme.primary,
         checkedBorderColor = Color.Transparent,
-        uncheckedThumbColor = if (isDark) Color(0xFFDCE4E2) else Color.White,
-        uncheckedTrackColor = if (isDark) Color(0xFF2D3740) else Color(0xFFD9E0DC),
-        uncheckedBorderColor = if (isDark) Color(0xFF53626E) else Color(0xFFB6C1BC),
+        uncheckedThumbColor = Color.White,
+        uncheckedTrackColor = if (isDark) Color(0xFF39393D) else Color(0xFFE5E5EA),
+        uncheckedBorderColor = Color.Transparent,
     )
 }
 
@@ -62,6 +62,7 @@ internal fun SettingsGroup(
     title: String,
     content: @Composable () -> Unit,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
@@ -73,6 +74,7 @@ internal fun SettingsGroup(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = if (isDark) 0.dp else 1.5.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
