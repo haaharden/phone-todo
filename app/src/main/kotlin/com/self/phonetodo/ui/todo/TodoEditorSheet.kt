@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -62,19 +66,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -157,7 +161,14 @@ fun TodoEditorSheet(
     val initialStrongAlert = remember(editingTodo) { editingTodo?.strongAlert ?: false }
     val initialPinned = remember(editingTodo) { editingTodo?.pinned ?: false }
 
-    var text by remember(editingTodo) { mutableStateOf(initialText) }
+    val textFieldState = remember(editingTodo?.id) {
+        TextFieldState(
+            initialText = initialText,
+            initialSelection = TextRange(initialText.length),
+        )
+    }
+    val textScrollState = rememberScrollState()
+    val text = textFieldState.text.toString()
     var categoryId by remember(editingTodo, defaultCategoryId) { mutableStateOf(initialCatId) }
     var reminderEnabled by remember(editingTodo) { mutableStateOf(initialReminderEnabled) }
     var pickedDate by remember(editingTodo) { mutableStateOf(initialDate) }
@@ -250,8 +261,19 @@ fun TodoEditorSheet(
     }
 
     var sheetRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var textFieldBoundsInWindow by remember { mutableStateOf<Rect?>(null) }
+    var textFieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var textFieldBottomInSheetPx by remember { mutableFloatStateOf(0f) }
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
+    val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()
+    val imeMarginPx = with(density) { 20.dp.toPx() }
+    val tfDistanceFromSheetBottomPx = (sheetHeightPx - textFieldBottomInSheetPx).coerceAtLeast(0f)
+    // Only lift the sheet when the IME would actually cover the text box (e.g. compact sheet with no reminder);
+    // tall sheets where the text box is already well above the keyboard stay at 0px lift (rock-steady).
+    val imeLiftPx = if (imeBottomPx > 0f && textFieldBottomInSheetPx > 0f) {
+        (imeBottomPx + imeMarginPx - tfDistanceFromSheetBottomPx).coerceIn(0f, imeBottomPx)
+    } else {
+        0f
+    }
 
     val handleDragState = rememberDraggableState { delta ->
         if (!isClosing) {
@@ -275,7 +297,7 @@ fun TodoEditorSheet(
                 },
         )
 
-        // Bottom sheet container — strictly anchored at bottom with NO imePadding, so keyboard open/close = 0px jump
+        // Bottom sheet container — strictly anchored at bottom; lifts frame-by-frame ONLY if IME would cover the input
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -288,9 +310,16 @@ fun TodoEditorSheet(
                     }
                 }
                 .graphicsLayer {
-                    translationY = (1f - enterProgress.value) * sheetHeightPx + dragOffsetPx.value
+                    translationY = (1f - enterProgress.value) * sheetHeightPx + dragOffsetPx.value - imeLiftPx
                 }
-                .onGloballyPositioned { coords -> sheetRootCoords = coords }
+                .onGloballyPositioned { coords ->
+                    sheetRootCoords = coords
+                    val tf = textFieldCoords
+                    if (coords.isAttached && tf != null && tf.isAttached) {
+                        textFieldBottomInSheetPx =
+                            coords.localPositionOf(tf, Offset.Zero).y + tf.size.height
+                    }
+                }
                 // Non-consuming Initial-pass observer: any tap or drag outside the text input dismisses the keyboard
                 // without ever swallowing button/chip/wheel clicks.
                 .pointerInput(Unit) {
@@ -301,9 +330,12 @@ fun TodoEditorSheet(
                             pass = PointerEventPass.Initial,
                         )
                         val rootCoords = sheetRootCoords
-                        val tfBounds = textFieldBoundsInWindow
-                        val tappedInsideInput = if (rootCoords != null && rootCoords.isAttached && tfBounds != null) {
-                            tfBounds.contains(rootCoords.localToWindow(down.position))
+                        val tfCoords = textFieldCoords
+                        val tappedInsideInput = if (
+                            rootCoords != null && rootCoords.isAttached &&
+                            tfCoords != null && tfCoords.isAttached
+                        ) {
+                            rootCoords.localBoundingBoxOf(tfCoords, clipBounds = true).contains(down.position)
                         } else {
                             false
                         }
@@ -412,19 +444,26 @@ fun TodoEditorSheet(
                         .padding(top = 4.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Content input
+                    // Content input (BasicTextField2 / TextFieldState keeps exact tapped cursor & scroll position on IME open)
                     OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
+                        state = textFieldState,
+                        scrollState = textScrollState,
                         placeholder = { Text("写下要做的事…") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned { coords ->
-                                textFieldBoundsInWindow = coords.boundsInWindow()
+                                textFieldCoords = coords
+                                val root = sheetRootCoords
+                                if (root != null && root.isAttached && coords.isAttached) {
+                                    textFieldBottomInSheetPx =
+                                        root.localPositionOf(coords, Offset.Zero).y + coords.size.height
+                                }
                             },
                         shape = RoundedCornerShape(14.dp),
-                        minLines = 2,
-                        maxLines = 4,
+                        lineLimits = TextFieldLineLimits.MultiLine(
+                            minHeightInLines = 2,
+                            maxHeightInLines = 6,
+                        ),
                     )
 
                     // Categories
