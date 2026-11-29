@@ -1,8 +1,13 @@
 package com.self.phonetodo
 
 import com.self.phonetodo.data.TodoRepository
+import com.self.phonetodo.domain.PlannerEngine
 import com.self.phonetodo.importer.TodoDataPort
 import com.self.phonetodo.model.Category
+import com.self.phonetodo.model.Habit
+import com.self.phonetodo.model.HabitFrequencyKind
+import com.self.phonetodo.model.Memo
+import com.self.phonetodo.model.PlanScope
 import com.self.phonetodo.model.Reminder
 import com.self.phonetodo.model.Repeat
 import com.self.phonetodo.model.RepeatKind
@@ -626,5 +631,255 @@ class PhoneTodoUnitTests {
         // Watch companion compatibility: never ongoing and always uses CATEGORY_REMINDER
         assertFalse(NotificationHelper.isStrongAlertNotificationOngoing())
         assertEquals("reminder", NotificationHelper.notificationCategoryForReminder())
+    }
+
+    @Test
+    fun plannerEngine_fourHorizonRollUpAndBacklogIsolation() {
+        val now = ZonedDateTime.parse("2026-11-29T12:00:00+08:00").toInstant().toEpochMilli()
+        val threeDaysAgo = ZonedDateTime.parse("2026-11-26T10:00:00+08:00").toInstant().toEpochMilli()
+        val today = "2026-11-29"
+        val curWeek = PlannerEngine.weekKeyOfDay(today) // 2026-W48 (Nov 23 - Nov 29)
+        val nextWeek = PlannerEngine.shiftWeekKey(curWeek, 1) // 2026-W49 (Nov 30 - Dec 6)
+        val curMonth = "2026-11"
+        val nextMonth = "2026-12"
+
+        val backlogItem = Todo(
+            id = "b1",
+            text = "以后想读的书",
+            createdAt = threeDaysAgo,
+            planScope = PlanScope.BACKLOG,
+            planTarget = null,
+        )
+        val todayItem = Todo(
+            id = "d1",
+            text = "今日发布",
+            createdAt = now,
+            planScope = PlanScope.DAY,
+            planTarget = today,
+        )
+        val pastDayItem = Todo(
+            id = "d_old",
+            text = "昨天没写完的周报",
+            createdAt = threeDaysAgo,
+            planScope = PlanScope.DAY,
+            planTarget = "2026-11-28",
+        )
+        val weekItem = Todo(
+            id = "w1",
+            text = "本周验收",
+            createdAt = now,
+            planScope = PlanScope.WEEK,
+            planTarget = curWeek,
+        )
+        val lastWeekItem = Todo(
+            id = "w_old",
+            text = "上周遗留重构",
+            createdAt = threeDaysAgo,
+            planScope = PlanScope.WEEK,
+            planTarget = PlannerEngine.shiftWeekKey(curWeek, -1),
+        )
+        val nextWeekItem = Todo(
+            id = "w_next",
+            text = "下周评审",
+            createdAt = now,
+            planScope = PlanScope.WEEK,
+            planTarget = nextWeek,
+        )
+
+        // Backlog NEVER enters today or past carryover!
+        assertFalse(ReminderCalculator.isPastCarryover(backlogItem, now))
+        assertFalse(ReminderCalculator.isTodayTodo(backlogItem, now))
+        assertFalse(PlannerEngine.matchesDayView(backlogItem, today, now))
+
+        // Past day plan enters carryover
+        assertTrue(ReminderCalculator.isPastCarryover(pastDayItem, now))
+
+        // Roll-up ("继续显示"): todayItem appears in Day, Week (curWeek), AND Month (curMonth)
+        assertTrue(PlannerEngine.matchesDayView(todayItem, today, now))
+        assertTrue(PlannerEngine.matchesWeekView(todayItem, curWeek))
+        assertTrue(PlannerEngine.matchesMonthView(todayItem, curMonth))
+
+        // weekItem appears in curWeek and curMonth, NOT in today
+        assertFalse(PlannerEngine.matchesDayView(weekItem, today, now))
+        assertTrue(PlannerEngine.matchesWeekView(weekItem, curWeek))
+        assertTrue(PlannerEngine.matchesMonthView(weekItem, curMonth))
+
+        // Next week (Nov 30 - Dec 6, Thursday Dec 3) belongs uniquely to Dec (2026-12), not Nov
+        assertEquals(nextMonth, PlannerEngine.monthKeyOfWeek(nextWeek))
+        assertTrue(PlannerEngine.matchesMonthView(nextWeekItem, nextMonth))
+        assertFalse(PlannerEngine.matchesMonthView(nextWeekItem, curMonth))
+
+        // Past week rollover detection
+        val rollovers = PlannerEngine.pastWeekRollovers(listOf(weekItem, lastWeekItem, nextWeekItem), curWeek)
+        assertEquals(listOf("w_old"), rollovers.map { it.id })
+    }
+
+    @Test
+    fun subtasks_deduplicateInParentViewSurfaceInDayAndCascadeCompletion() {
+        val tempDir = Files.createTempDirectory("phonetodo_subtasks").toFile()
+        try {
+            val repo = TodoRepository(tempDir)
+            val parent = repo.addTodo(
+                text = "上线规划功能",
+                planScope = PlanScope.MONTH,
+                planTarget = "2026-11",
+            )!!
+            val sub1 = repo.addSubtask(parent.id, "改数据模型")!!
+            val sub2 = repo.addSubtask(parent.id, "画界面")!!
+            // Promote sub1 to Today
+            repo.setTodoPlan(sub1.id, PlanScope.DAY, "2026-11-29")
+
+            val allActive = repo.data.value.activeTodos()
+            // In Month view: parent & both subtasks match, so subtasks render ONLY inside parent (not duplicated top-level)
+            val monthRows = PlannerEngine.buildViewRows(allActive, allActive.filter { PlannerEngine.matchesMonthView(it, "2026-11") })
+            assertEquals(listOf(parent.id), monthRows.topLevel.map { it.id })
+            assertEquals(2, monthRows.childrenByParent[parent.id]?.size)
+
+            // In Today view: parent is NOT in Today, so sub1 surfaces cleanly as top-level with parent reference
+            val now = ZonedDateTime.parse("2026-11-29T12:00:00+08:00").toInstant().toEpochMilli()
+            val dayRows = PlannerEngine.buildViewRows(allActive, allActive.filter { PlannerEngine.matchesDayView(it, "2026-11-29", now) })
+            assertEquals(listOf(sub1.id), dayRows.topLevel.map { it.id })
+            assertEquals(parent.text, dayRows.parentById[sub1.parentId]?.text)
+
+            // Completing all subtasks auto-completes parent
+            repo.toggleTodoDone(sub1.id)
+            assertFalse(repo.data.value.activeTodos().first { it.id == parent.id }.done)
+            val secondRes = repo.toggleTodoDone(sub2.id)!!
+            assertEquals(parent.text, secondRes.autoCompletedParentTitle)
+            assertTrue(repo.data.value.activeTodos().first { it.id == parent.id }.done)
+
+            // Unchecking a subtask automatically reopens parent
+            repo.toggleTodoDone(sub2.id)
+            assertFalse(repo.data.value.activeTodos().first { it.id == parent.id }.done)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun habits_flexibleWeeklyFrequencyAndCrdtSyncMerge() {
+        val h = Habit(
+            id = "hb_run",
+            name = "跑步",
+            frequencyKind = HabitFrequencyKind.WEEKLY_COUNT,
+            weeklyTarget = 3,
+            completedDates = listOf("2026-11-23", "2026-11-25", "2026-11-28"),
+        )
+        val wk = PlannerEngine.weekKeyOfDay("2026-11-29")
+        assertEquals(3, PlannerEngine.habitWeeklyCompletedCount(h, wk))
+        val chip = PlannerEngine.habitStatusChip(h, "2026-11-29")
+        assertEquals("本周 3/3", chip.text)
+        assertTrue(chip.met)
+
+        // CRDT per-date merge: local checked 11-23 & 11-24, remote unchecked 11-24 later & checked 11-25
+        val localData = TodoData(
+            habits = listOf(
+                Habit(
+                    id = "hb1",
+                    name = "背单词",
+                    frequencyKind = HabitFrequencyKind.DAILY,
+                    completedDates = listOf("2026-11-23", "2026-11-24"),
+                    checkUpdatedAt = mapOf("2026-11-23" to 1_000L, "2026-11-24" to 2_000L),
+                    createdAt = 100L,
+                    updatedAt = 2_000L,
+                ),
+            ),
+        )
+        val remoteData = TodoData(
+            habits = listOf(
+                Habit(
+                    id = "hb1",
+                    name = "每日背单词",
+                    frequencyKind = HabitFrequencyKind.DAILY,
+                    completedDates = listOf("2026-11-25"),
+                    checkUpdatedAt = mapOf("2026-11-24" to 3_000L, "2026-11-25" to 3_500L),
+                    createdAt = 100L,
+                    updatedAt = 3_500L,
+                ),
+            ),
+        )
+        val merged = SyncMerger.merge(localData, remoteData, nowMs = 10_000L)
+        assertEquals(1, merged.habits.size)
+        assertEquals("每日背单词", merged.habits.first().name)
+        assertEquals(listOf("2026-11-23", "2026-11-25"), merged.habits.first().completedDates)
+    }
+
+    @Test
+    fun memos_tidyTriggerThresholdAndMaxDaysAndSingleArchiveSync() {
+        val now = ZonedDateTime.parse("2026-11-29T18:00:00+08:00").toInstant().toEpochMilli()
+        val eightDaysAgo = now - 8L * 86_400_000L
+
+        // 1. Threshold trigger (>= 20)
+        val twentyMemos = (1..20).map { i -> Memo(id = "m$i", content = "碎碎念 $i", createdAt = now - i * 1000L) }
+        val overCount = PlannerEngine.evaluateMemoTidy(
+            activeMemos = twentyMemos,
+            memoLastTidiedAt = now,
+            enabled = true,
+            threshold = 20,
+            maxDays = 7,
+            lastRemindedDay = "",
+            nowMs = now,
+        )
+        assertTrue(overCount.needsTidy)
+        assertTrue(overCount.overThreshold)
+        assertFalse(overCount.overDays)
+
+        // 2. Max-days trigger (< 20 memos, but 8 days since last tidy >= 7 days)
+        val fewOldMemos = listOf(Memo(id = "old1", content = "早前的灵感", createdAt = eightDaysAgo))
+        val overDays = PlannerEngine.evaluateMemoTidy(
+            activeMemos = fewOldMemos,
+            memoLastTidiedAt = eightDaysAgo,
+            enabled = true,
+            threshold = 20,
+            maxDays = 7,
+            lastRemindedDay = "",
+            nowMs = now,
+        )
+        assertTrue(overDays.needsTidy)
+        assertFalse(overDays.overThreshold)
+        assertTrue(overDays.overDays)
+        assertEquals(8, overDays.elapsedDays)
+
+        // 3. Snoozed today suppresses banner/notification
+        val snoozed = PlannerEngine.evaluateMemoTidy(
+            activeMemos = twentyMemos,
+            memoLastTidiedAt = null,
+            enabled = true,
+            threshold = 20,
+            maxDays = 7,
+            lastRemindedDay = PlannerEngine.todayDayKey(now),
+            nowMs = now,
+        )
+        assertTrue(snoozed.needsTidy)
+        assertTrue(snoozed.snoozedToday)
+
+        // 4. Repository single archive + convert to todo + SyncMerger max(memoLastTidiedAt)
+        val tempDir = Files.createTempDirectory("phonetodo_memos").toFile()
+        try {
+            val repo = TodoRepository(tempDir)
+            val m1 = repo.addMemo("记得买降噪耳塞")!!
+            val m2 = repo.addMemo("无用的牢骚")!!
+            assertEquals(2, repo.data.value.activeMemos().size)
+
+            repo.archiveMemo(m2.id, now = 5_000L)
+            assertEquals(1, repo.data.value.activeMemos().size)
+            assertEquals(1, repo.data.value.archivedMemos().size)
+            assertEquals(5_000L, repo.data.value.memoLastTidiedAt)
+
+            val converted = repo.convertMemoToTodo(m1.id, PlanScope.BACKLOG, null)
+            assertNotNull(converted)
+            assertEquals("记得买降噪耳塞", converted!!.text)
+            assertEquals(0, repo.data.value.activeMemos().size)
+            assertEquals(2, repo.data.value.archivedMemos().size)
+
+            val merged = SyncMerger.merge(
+                local = TodoData(memoLastTidiedAt = 5_000L),
+                remote = TodoData(memoLastTidiedAt = 9_000L),
+                nowMs = 10_000L,
+            )
+            assertEquals(9_000L, merged.memoLastTidiedAt)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

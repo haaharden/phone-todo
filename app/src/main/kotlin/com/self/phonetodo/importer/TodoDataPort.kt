@@ -54,13 +54,16 @@ object TodoDataPort {
     // Export
     // -------------------------------------------------------------------------
 
-    /** Exports active (non-deleted) categories and todos as lossless standard JSON. */
+    /** Exports active (non-deleted) categories, todos, habits, and memos as lossless standard JSON. */
     fun exportJson(data: TodoData): String {
         val clean = TodoData(
             version = DATA_VERSION,
             categories = data.activeCategories(),
             inboxCollapsed = data.inboxCollapsed,
             todos = data.activeTodos(),
+            habits = data.activeHabits(),
+            memos = data.memos.filter { it.deletedAt == null },
+            memoLastTidiedAt = data.memoLastTidiedAt,
         )
         return prettyJson.encodeToString(TodoData.serializer(), clean)
     }

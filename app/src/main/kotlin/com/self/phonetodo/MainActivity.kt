@@ -77,7 +77,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.self.phonetodo.domain.PlannerEngine
 import com.self.phonetodo.domain.ReminderCalculator
+import com.self.phonetodo.model.PlanScope
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.permission.XiaomiPermissionHelper
 import com.self.phonetodo.reminder.NotificationHelper
@@ -86,11 +88,14 @@ import com.self.phonetodo.ui.components.TodoHaptics
 import com.self.phonetodo.ui.components.TodoMotion
 import com.self.phonetodo.ui.components.applePress
 import com.self.phonetodo.ui.importer.ImportScreen
+import com.self.phonetodo.ui.memo.MemoScreen
 import com.self.phonetodo.ui.settings.SettingsActions
 import com.self.phonetodo.ui.settings.SettingsScreen
 import com.self.phonetodo.ui.settings.SettingsUiState
 import com.self.phonetodo.ui.stats.StatsScreen
 import com.self.phonetodo.ui.theme.PhoneToDoTheme
+import com.self.phonetodo.ui.todo.HabitManagerScreen
+import com.self.phonetodo.ui.todo.QuickPlanDialog
 import com.self.phonetodo.ui.todo.TodoEditorSheet
 import com.self.phonetodo.ui.todo.TodoScreen
 import com.self.phonetodo.update.AppUpdater
@@ -101,8 +106,8 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 
-private enum class MainTab { TODOS, STATS }
-private enum class OverlayPage { NONE, IMPORT, SETTINGS }
+private enum class MainTab { TODOS, MEMOS, STATS }
+private enum class OverlayPage { NONE, IMPORT, SETTINGS, HABITS }
 
 private data class UndoBannerState(
     val id: Long,
@@ -162,6 +167,7 @@ class MainActivity : ComponentActivity() {
         val app = application as PhoneTodoApp
         app.usageRepository.refresh()
         app.reminderScheduler.syncAll(fireMissed = true)
+        app.checkMemoTidyReminder()
         app.syncIfStale()
         ensureMonitorServiceRunning()
     }
@@ -179,8 +185,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntentExtras(intent: Intent?) {
-        if (intent?.getStringExtra(EXTRA_OPEN_TAB) == "stats") {
-            requestedTabState = MainTab.STATS
+        when (intent?.getStringExtra(EXTRA_OPEN_TAB)) {
+            "stats" -> requestedTabState = MainTab.STATS
+            "memos" -> requestedTabState = MainTab.MEMOS
         }
         intent?.getStringExtra(EXTRA_TODO_ID)?.takeIf { it.isNotBlank() }?.let { todoId ->
             requestedTodoIdState = todoId
@@ -225,6 +232,10 @@ private fun PhoneTodoRoot(
 
     var showEditorSheet by remember { mutableStateOf(false) }
     var editingTodo by remember { mutableStateOf<Todo?>(null) }
+    var reschedulingTodo by remember { mutableStateOf<Todo?>(null) }
+    var activePlanScope by remember { mutableStateOf(PlanScope.DAY) }
+    var activePlanTarget by remember { mutableStateOf<String?>(PlannerEngine.todayDayKey()) }
+    var activeIsToday by remember { mutableStateOf(true) }
 
     // Live 30s clock tick + immediate refresh on resume so header date, overdue red flags, and midnight carryover stay live
     LaunchedEffect(resumeTick) {
@@ -312,6 +323,20 @@ private fun PhoneTodoRoot(
         "${currentLocalDate.monthValue}月${currentLocalDate.dayOfMonth}日  $wd"
     }
 
+    val activeMemos = remember(todoData) { todoData.activeMemos() }
+    val archivedMemos = remember(todoData) { todoData.archivedMemos() }
+    val memoTidyStatus = remember(activeMemos, todoData.memoLastTidiedAt, settings, nowMillis) {
+        PlannerEngine.evaluateMemoTidy(
+            activeMemos = activeMemos,
+            memoLastTidiedAt = todoData.memoLastTidiedAt,
+            enabled = settings.memoTidyEnabled,
+            threshold = settings.memoTidyThreshold,
+            maxDays = settings.memoTidyMaxDays,
+            lastRemindedDay = settings.memoLastRemindedDay,
+            nowMs = nowMillis,
+        )
+    }
+
     val overlayVisible = overlayPage != OverlayPage.NONE
     val mainScale by animateFloatAsState(
         targetValue = if (overlayVisible) 0.955f else 1f,
@@ -347,16 +372,38 @@ private fun PhoneTodoRoot(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val (topTitle, topSub, warnSub) = when (currentTab) {
+                        MainTab.STATS -> Triple("用机节律", todayFormatted, false)
+                        MainTab.MEMOS -> {
+                            val sub = if (memoTidyStatus.needsTidy) {
+                                "未收纳 ${memoTidyStatus.activeCount} / ${memoTidyStatus.threshold} 条 · 建议收纳"
+                            } else {
+                                "未收纳 ${memoTidyStatus.activeCount} / ${memoTidyStatus.threshold} 条 · 随手记，定期收纳"
+                            }
+                            Triple("碎碎念", sub, memoTidyStatus.needsTidy)
+                        }
+                        MainTab.TODOS -> when (activePlanScope) {
+                            PlanScope.DAY -> Triple(
+                                if (activeIsToday) "今天" else "日规划",
+                                "$todayFormatted · 习惯与日计划",
+                                false,
+                            )
+                            PlanScope.WEEK -> Triple("本周规划", "含本周内每日任务", false)
+                            PlanScope.MONTH -> Triple("本月规划", "含本月周任务与日任务", false)
+                            PlanScope.BACKLOG -> Triple("待办池", "未排期事项，不催办不变红", false)
+                        }
+                    }
                     Text(
-                        text = if (currentTab == MainTab.TODOS) "今天" else "用机节律",
+                        text = topTitle,
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = todayFormatted,
+                        text = topSub,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (warnSub) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (warnSub) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -414,9 +461,14 @@ private fun PhoneTodoRoot(
                         nowMillis = nowMillis,
                         hasOverlayPermission = hasOverlayPermission,
                         isMonitorRunning = isMonitorRunning,
-                        isTopScreen = overlayPage == OverlayPage.NONE && !showEditorSheet,
+                        isTopScreen = overlayPage == OverlayPage.NONE && !showEditorSheet && reschedulingTodo == null,
                         selectedCategoryFilter = selectedCategoryFilter,
                         onSelectCategoryFilter = { selectedCategoryFilter = it },
+                        onPlanContextChanged = { sc, tgt, isToday ->
+                            activePlanScope = sc
+                            activePlanTarget = tgt
+                            activeIsToday = isToday
+                        },
                         onToggleTodo = { id ->
                             val res = app.todoRepository.toggleTodoDone(id)
                             if (res != null) {
@@ -427,6 +479,13 @@ private fun PhoneTodoRoot(
                                     undoBanner = UndoBannerState(
                                         id = System.nanoTime(),
                                         message = "已完成本次 · 下次 $nextLabel",
+                                        onUndo = { app.todoRepository.restoreTodo(prev) },
+                                    )
+                                } else if (res.autoCompletedParentTitle != null) {
+                                    val pTitle = res.autoCompletedParentTitle.take(12)
+                                    undoBanner = UndoBannerState(
+                                        id = System.nanoTime(),
+                                        message = "子任务全清 · 已完成「$pTitle」",
                                         onUndo = { app.todoRepository.restoreTodo(prev) },
                                     )
                                 } else if (!prev.done) {
@@ -443,6 +502,18 @@ private fun PhoneTodoRoot(
                             editingTodo = it
                             showEditorSheet = true
                         },
+                        onQuickReschedule = { reschedulingTodo = it },
+                        onBatchSetPlan = { ids, sc, tgt, toastMsg ->
+                            val n = app.todoRepository.batchSetPlan(ids, sc, tgt)
+                            if (n > 0) Toast.makeText(activity, "$toastMsg（$n 项）", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddSubtask = { parentId, subText ->
+                            app.todoRepository.addSubtask(parentId, subText)
+                        },
+                        onToggleHabitCheck = { hid, dayKey ->
+                            app.todoRepository.toggleHabitCheck(hid, dayKey)
+                        },
+                        onOpenHabits = { overlayPage = OverlayPage.HABITS },
                         onAddCategory = { app.todoRepository.addCategory(it) },
                         onToggleShowDone = {
                             app.settingsRepository.update { it.copy(showDone = !it.showDone) }
@@ -455,6 +526,54 @@ private fun PhoneTodoRoot(
                             app.settingsRepository.update { it.copy(keepAliveServiceEnabled = true) }
                             PhoneTodoForegroundService.start(activity)
                         },
+                    )
+
+                    MainTab.MEMOS -> MemoScreen(
+                        activeMemos = activeMemos,
+                        archivedMemos = archivedMemos,
+                        tidyStatus = memoTidyStatus,
+                        nowMillis = nowMillis,
+                        onAddMemo = { app.todoRepository.addMemo(it) },
+                        onUpdateMemo = { id, text -> app.todoRepository.updateMemo(id, text) },
+                        onArchiveMemo = { memo ->
+                            val prev = app.todoRepository.archiveMemo(memo.id)
+                            if (prev != null) {
+                                undoBanner = UndoBannerState(
+                                    id = System.nanoTime(),
+                                    message = "已收纳这条碎碎念",
+                                    onUndo = { app.todoRepository.unarchiveMemo(prev.id) },
+                                )
+                            }
+                        },
+                        onUnarchiveMemo = { app.todoRepository.unarchiveMemo(it) },
+                        onArchiveAll = {
+                            val n = app.todoRepository.archiveAllActiveMemos()
+                            if (n > 0) Toast.makeText(activity, "已收纳 $n 条碎碎念", Toast.LENGTH_SHORT).show()
+                        },
+                        onConvertToTodo = { memo ->
+                            app.todoRepository.convertMemoToTodo(memo.id, PlanScope.BACKLOG, null)
+                            Toast.makeText(activity, "已转入待办池并收纳", Toast.LENGTH_SHORT).show()
+                        },
+                        onDeleteMemo = { memo ->
+                            val deleted = app.todoRepository.deleteMemo(memo.id)
+                            if (deleted != null) {
+                                undoBanner = UndoBannerState(
+                                    id = System.nanoTime(),
+                                    message = "已删除碎碎念",
+                                    onUndo = { app.todoRepository.restoreMemo(deleted) },
+                                )
+                            }
+                        },
+                        onClearArchived = {
+                            val n = app.todoRepository.clearArchivedMemos()
+                            if (n > 0) Toast.makeText(activity, "已清空 $n 条归档", Toast.LENGTH_SHORT).show()
+                        },
+                        onSnoozeToday = {
+                            val todayStr = PlannerEngine.todayDayKey(nowMillis)
+                            app.settingsRepository.update { it.copy(memoLastRemindedDay = todayStr) }
+                            Toast.makeText(activity, "今日已暂停收纳提醒", Toast.LENGTH_SHORT).show()
+                        },
+                        onOpenSettings = { overlayPage = OverlayPage.SETTINGS },
                     )
 
                     MainTab.STATS -> StatsScreen(
@@ -528,13 +647,14 @@ private fun PhoneTodoRoot(
         ) {
             AppleFloatingDock(
                 currentTab = currentTab,
+                showMemoBadge = memoTidyStatus.needsTidy,
                 onSelectTab = { next ->
                     if (next != currentTab) {
                         TodoHaptics.tick(view)
                         currentTab = next
                     }
                 },
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.CenterStart),
             )
 
             AnimatedVisibility(
@@ -610,6 +730,24 @@ private fun PhoneTodoRoot(
                     label = "overlaySubpage",
                 ) { targetPage ->
                     when (targetPage) {
+                        OverlayPage.HABITS -> HabitManagerScreen(
+                            habits = todoData.activeHabits(),
+                            todayKey = PlannerEngine.todayDayKey(nowMillis),
+                            onAddHabit = { hName, freq, wds, wTarget, col ->
+                                app.todoRepository.addHabit(
+                                    name = hName,
+                                    frequencyKind = freq,
+                                    weekdays = wds,
+                                    weeklyTarget = wTarget,
+                                    color = col,
+                                )
+                            },
+                            onUpdateHabit = { app.todoRepository.updateHabit(it) },
+                            onToggleHabitCheck = { hid, dk -> app.todoRepository.toggleHabitCheck(hid, dk) },
+                            onDeleteHabit = { app.todoRepository.deleteHabit(it) },
+                            onBack = { overlayPage = OverlayPage.NONE },
+                        )
+
                         OverlayPage.IMPORT -> ImportScreen(
                             existingTodoIds = todoData.todos.map { it.id }.toSet(),
                             defaultTimeZone = settings.defaultTimeZone,
@@ -669,14 +807,33 @@ private fun PhoneTodoRoot(
                 null, "__inbox__" -> null
                 else -> selectedCategoryFilter
             }
+            val liveEditing = editingTodo?.let { ed ->
+                todoData.activeTodos().firstOrNull { it.id == ed.id } ?: ed
+            }
+            val liveSubtasks = liveEditing?.let { parent ->
+                todoData.activeTodos()
+                    .filter { it.parentId == parent.id }
+                    .sortedWith(compareBy<Todo> { it.done }.thenBy { it.createdAt })
+            }.orEmpty()
+
             TodoEditorSheet(
-                editingTodo = editingTodo,
+                editingTodo = liveEditing,
                 categories = todoData.activeCategories(),
                 defaultCategoryId = defaultCat,
                 defaultTimeZone = settings.defaultTimeZone,
+                defaultPlanScope = activePlanScope,
+                defaultPlanTarget = activePlanTarget,
+                defaultReminderOn = false,
+                subtasks = liveSubtasks,
+                onToggleSubtask = { subId -> app.todoRepository.toggleTodoDone(subId) },
+                onAddSubtask = liveEditing?.let { parent ->
+                    { subText -> app.todoRepository.addSubtask(parent.id, subText) }
+                },
+                onSetSubtaskPlan = { subId, sc, tgt -> app.todoRepository.setTodoPlan(subId, sc, tgt) },
+                onDeleteSubtask = { subId -> app.todoRepository.deleteTodo(subId) },
                 onDismiss = { showEditorSheet = false },
-                onSave = { text, catId, reminder, strongAlert, pinned, autoSaved ->
-                    val target = editingTodo
+                onSave = { text, catId, reminder, strongAlert, pinned, pScope, pTarget, autoSaved ->
+                    val target = liveEditing
                     if (target == null) {
                         app.todoRepository.addTodo(
                             text = text,
@@ -684,6 +841,8 @@ private fun PhoneTodoRoot(
                             reminder = reminder,
                             strongAlert = strongAlert,
                             pinned = pinned,
+                            planScope = pScope,
+                            planTarget = pTarget,
                         )
                     } else {
                         app.todoRepository.updateTodo(
@@ -693,6 +852,8 @@ private fun PhoneTodoRoot(
                                 reminder = reminder,
                                 strongAlert = strongAlert,
                                 pinned = pinned,
+                                planScope = pScope,
+                                planTarget = pTarget,
                             ),
                         )
                     }
@@ -701,7 +862,7 @@ private fun PhoneTodoRoot(
                         Toast.makeText(activity, "已自动保存", Toast.LENGTH_SHORT).show()
                     }
                 },
-                onDelete = editingTodo?.let { target ->
+                onDelete = liveEditing?.let { target ->
                     {
                         val deleted = app.todoRepository.deleteTodo(target.id)
                         showEditorSheet = false
@@ -715,7 +876,7 @@ private fun PhoneTodoRoot(
                         }
                     }
                 },
-                onFinishPermanently = editingTodo?.let { target ->
+                onFinishPermanently = liveEditing?.let { target ->
                     {
                         val finished = app.todoRepository.finishTodoPermanently(target.id)
                         showEditorSheet = false
@@ -731,15 +892,37 @@ private fun PhoneTodoRoot(
                 },
             )
         }
+
+        val quickRescheduleTarget = reschedulingTodo
+        if (quickRescheduleTarget != null) {
+            QuickPlanDialog(
+                todo = quickRescheduleTarget,
+                todayKey = PlannerEngine.todayDayKey(nowMillis),
+                onSelectPlan = { sc, tgt ->
+                    app.todoRepository.setTodoPlan(quickRescheduleTarget.id, sc, tgt)
+                },
+                onDismiss = { reschedulingTodo = null },
+            )
+        }
     }
 }
 
 @Composable
 private fun AppleFloatingDock(
     currentTab: MainTab,
+    showMemoBadge: Boolean,
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tabs = remember {
+        listOf(
+            MainTab.TODOS to "规划",
+            MainTab.MEMOS to "碎碎念",
+            MainTab.STATS to "统计",
+        )
+    }
+    val selectedIdx = tabs.indexOfFirst { it.first == currentTab }.coerceAtLeast(0)
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
@@ -750,12 +933,12 @@ private fun AppleFloatingDock(
         BoxWithConstraints(
             modifier = Modifier
                 .padding(4.dp)
-                .width(164.dp)
+                .width(228.dp)
                 .height(44.dp),
         ) {
-            val segmentWidth = maxWidth / 2
+            val segmentWidth = maxWidth / tabs.size
             val thumbOffset by animateDpAsState(
-                targetValue = if (currentTab == MainTab.TODOS) 0.dp else segmentWidth,
+                targetValue = segmentWidth * selectedIdx,
                 animationSpec = TodoMotion.SpringDpSnappy,
                 label = "dockThumbOffset",
             )
@@ -773,7 +956,7 @@ private fun AppleFloatingDock(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf(MainTab.TODOS to "待办", MainTab.STATS to "统计").forEach { (tab, label) ->
+                tabs.forEach { (tab, label) ->
                     val selected = currentTab == tab
                     val textColor by animateColorAsState(
                         targetValue = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -792,12 +975,25 @@ private fun AppleFloatingDock(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = textColor,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = textColor,
+                            )
+                            if (tab == MainTab.MEMOS && showMemoBadge) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondary),
+                                )
+                            }
+                        }
                     }
                 }
             }

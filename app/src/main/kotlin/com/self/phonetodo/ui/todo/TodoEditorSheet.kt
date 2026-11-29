@@ -43,11 +43,17 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.foundation.border
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -81,8 +87,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.self.phonetodo.domain.PlannerEngine
 import com.self.phonetodo.model.Category
+import com.self.phonetodo.model.PlanScope
 import com.self.phonetodo.model.Reminder
 import com.self.phonetodo.model.Repeat
 import com.self.phonetodo.model.RepeatKind
@@ -111,6 +121,14 @@ fun TodoEditorSheet(
     categories: List<Category>,
     defaultCategoryId: String?,
     defaultTimeZone: String,
+    defaultPlanScope: PlanScope = PlanScope.DAY,
+    defaultPlanTarget: String? = PlannerEngine.todayDayKey(),
+    defaultReminderOn: Boolean = false,
+    subtasks: List<Todo> = emptyList(),
+    onToggleSubtask: ((String) -> Unit)? = null,
+    onAddSubtask: ((String) -> Unit)? = null,
+    onSetSubtaskPlan: ((String, PlanScope, String?) -> Unit)? = null,
+    onDeleteSubtask: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
         text: String,
@@ -118,6 +136,8 @@ fun TodoEditorSheet(
         reminder: Reminder?,
         strongAlert: Boolean,
         pinned: Boolean,
+        planScope: PlanScope,
+        planTarget: String?,
         autoSaved: Boolean,
     ) -> Unit,
     onDelete: (() -> Unit)? = null,
@@ -136,13 +156,26 @@ fun TodoEditorSheet(
         imm?.hideSoftInputFromWindow(rootView.windowToken, 0)
     }
 
+    val todayKey = remember { PlannerEngine.todayDayKey() }
     val defaultZdt = remember(defaultTimeZone) {
         ReminderCalculator.defaultNewReminderDateTime(defaultTimeZone)
     }
 
     val initialText = remember(editingTodo) { editingTodo?.text.orEmpty() }
     val initialCatId = remember(editingTodo, defaultCategoryId) { editingTodo?.categoryId ?: defaultCategoryId }
-    val initialReminderEnabled = remember(editingTodo) { editingTodo == null || editingTodo.reminder != null }
+    val initialPlanScope = remember(editingTodo, defaultPlanScope) {
+        editingTodo?.planScope ?: if (editingTodo != null) PlanScope.DAY else defaultPlanScope
+    }
+    val initialPlanTarget = remember(editingTodo, defaultPlanScope, defaultPlanTarget, todayKey) {
+        editingTodo?.planTarget ?: if (editingTodo != null) {
+            PlannerEngine.planTargetForScope(initialPlanScope, todayKey)
+        } else {
+            defaultPlanTarget ?: PlannerEngine.planTargetForScope(defaultPlanScope, todayKey)
+        }
+    }
+    val initialReminderEnabled = remember(editingTodo, defaultReminderOn) {
+        if (editingTodo != null) editingTodo.reminder != null else defaultReminderOn
+    }
     val initialDate = remember(editingTodo) {
         editingTodo?.reminder?.let { rem ->
             Instant.ofEpochMilli(ReminderCalculator.displayEpochMs(rem))
@@ -170,7 +203,10 @@ fun TodoEditorSheet(
     val textScrollState = rememberScrollState()
     val text = textFieldState.text.toString()
     var categoryId by remember(editingTodo, defaultCategoryId) { mutableStateOf(initialCatId) }
-    var reminderEnabled by remember(editingTodo) { mutableStateOf(initialReminderEnabled) }
+    var planScope by remember(editingTodo, defaultPlanScope) { mutableStateOf(initialPlanScope) }
+    var planTarget by remember(editingTodo, defaultPlanTarget) { mutableStateOf(initialPlanTarget) }
+    var newSubtaskDraft by remember(editingTodo?.id) { mutableStateOf("") }
+    var reminderEnabled by remember(editingTodo, defaultReminderOn) { mutableStateOf(initialReminderEnabled) }
     var pickedDate by remember(editingTodo) { mutableStateOf(initialDate) }
     var pickedHour by remember(editingTodo) { mutableIntStateOf(initialTime.hour) }
     var pickedMinute by remember(editingTodo) { mutableIntStateOf(initialTime.minute) }
@@ -193,13 +229,14 @@ fun TodoEditorSheet(
 
     val hasChanges = text.trim() != initialText.trim() ||
         categoryId != initialCatId ||
+        planScope != initialPlanScope ||
+        planTarget != initialPlanTarget ||
         reminderFieldsChanged ||
         strongAlert != initialStrongAlert ||
         pinned != initialPinned
 
     fun buildFinalReminder(): Reminder? {
         if (!reminderEnabled) return null
-        // Preserve existing reminder verbatim (including lastFiredAt) when user only edited title/category/flags
         if (editingTodo?.reminder != null && !reminderFieldsChanged) {
             return editingTodo.reminder
         }
@@ -214,6 +251,10 @@ fun TodoEditorSheet(
         val t = ReminderCalculator.parseTime(rem.time)
         pickedHour = t.hour
         pickedMinute = t.minute
+        if (planScope == PlanScope.BACKLOG) {
+            planScope = PlanScope.DAY
+            planTarget = rem.date
+        }
     }
 
     // Smooth entry/exit and interactive downward drag
@@ -248,7 +289,7 @@ fun TodoEditorSheet(
         val finalRem = if (shouldAutoSave) buildFinalReminder() else null
         closeWithAnimation {
             if (shouldAutoSave) {
-                onSave(trimmed, categoryId, finalRem, strongAlert, pinned, true)
+                onSave(trimmed, categoryId, finalRem, strongAlert, pinned, planScope, planTarget, true)
             } else {
                 onDismiss()
             }
@@ -465,6 +506,233 @@ fun TodoEditorSheet(
                             maxHeightInLines = 6,
                         ),
                     )
+
+                    // Planning Horizon & Ahead-Target Card
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "规划周期",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(
+                                    PlanScope.BACKLOG to "待办池",
+                                    PlanScope.DAY to "日规划",
+                                    PlanScope.WEEK to "周规划",
+                                    PlanScope.MONTH to "月规划",
+                                ).forEach { (sc, label) ->
+                                    FilterChip(
+                                        selected = planScope == sc,
+                                        onClick = {
+                                            hideKeyboard()
+                                            planScope = sc
+                                            planTarget = PlannerEngine.planTargetForScope(sc, todayKey)
+                                        },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+
+                            if (planScope != PlanScope.BACKLOG) {
+                                val targetStr = planTarget ?: PlannerEngine.planTargetForScope(planScope, todayKey).orEmpty()
+                                val targetLabel = when (planScope) {
+                                    PlanScope.DAY -> {
+                                        val h = PlannerEngine.formatDayHeader(targetStr, todayKey)
+                                        "${h.title} · ${h.subtitle}"
+                                    }
+                                    PlanScope.WEEK -> {
+                                        val h = PlannerEngine.formatWeekHeader(targetStr, todayKey)
+                                        "${h.title} · ${h.subtitle}"
+                                    }
+                                    PlanScope.MONTH -> {
+                                        val h = PlannerEngine.formatMonthHeader(targetStr, todayKey)
+                                        "${h.title} · ${h.subtitle}"
+                                    }
+                                    PlanScope.BACKLOG -> ""
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            hideKeyboard()
+                                            planTarget = when (planScope) {
+                                                PlanScope.DAY -> PlannerEngine.shiftDayKey(targetStr, -1)
+                                                PlanScope.WEEK -> PlannerEngine.shiftWeekKey(targetStr, -1)
+                                                PlanScope.MONTH -> PlannerEngine.shiftMonthKey(targetStr, -1)
+                                                PlanScope.BACKLOG -> null
+                                            }
+                                        },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一周期", modifier = Modifier.size(18.dp))
+                                    }
+                                    Text(
+                                        text = targetLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            hideKeyboard()
+                                            planTarget = when (planScope) {
+                                                PlanScope.DAY -> PlannerEngine.shiftDayKey(targetStr, 1)
+                                                PlanScope.WEEK -> PlannerEngine.shiftWeekKey(targetStr, 1)
+                                                PlanScope.MONTH -> PlannerEngine.shiftMonthKey(targetStr, 1)
+                                                PlanScope.BACKLOG -> null
+                                            }
+                                        },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ChevronRight, contentDescription = "下一周期", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2-Level Subtasks Card (when editing an existing top-level todo)
+                    if (editingTodo != null && editingTodo.parentId == null && onAddSubtask != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "子任务拆解",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (subtasks.isNotEmpty()) {
+                                        Text(
+                                            text = "${subtasks.count { it.done }}/${subtasks.size}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+
+                                subtasks.forEach { sub ->
+                                    val isToday = sub.planScope == PlanScope.DAY && sub.planTarget == todayKey
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(if (sub.done) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                .border(
+                                                    1.5.dp,
+                                                    if (sub.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                    RoundedCornerShape(5.dp),
+                                                )
+                                                .clickable { onToggleSubtask?.invoke(sub.id) },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (sub.done) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(12.dp))
+                                            }
+                                        }
+                                        Text(
+                                            text = sub.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            textDecoration = if (sub.done) TextDecoration.LineThrough else TextDecoration.None,
+                                            color = if (sub.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (!sub.done && onSetSubtaskPlan != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isToday) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .clickable {
+                                                        if (isToday) {
+                                                            onSetSubtaskPlan(sub.id, PlanScope.WEEK, PlannerEngine.weekKeyOfDay(todayKey))
+                                                        } else {
+                                                            onSetSubtaskPlan(sub.id, PlanScope.DAY, todayKey)
+                                                        }
+                                                    },
+                                            ) {
+                                                Text(
+                                                    text = if (isToday) "今日" else "→今日",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        if (onDeleteSubtask != null) {
+                                            IconButton(
+                                                onClick = { onDeleteSubtask(sub.id) },
+                                                modifier = Modifier.size(24.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "删除子任务", modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = newSubtaskDraft,
+                                        onValueChange = { newSubtaskDraft = it },
+                                        placeholder = { Text("添加子任务…") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val clean = newSubtaskDraft.trim()
+                                            if (clean.isNotEmpty()) {
+                                                onAddSubtask(clean)
+                                                newSubtaskDraft = ""
+                                            }
+                                        },
+                                        enabled = newSubtaskDraft.isNotBlank(),
+                                    ) {
+                                        Text("添加")
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Categories
                     if (categories.isNotEmpty()) {
@@ -696,7 +964,7 @@ fun TodoEditorSheet(
                                 val trimmed = text.trim()
                                 val finalRem = buildFinalReminder()
                                 closeWithAnimation {
-                                    onSave(trimmed, categoryId, finalRem, strongAlert, pinned, false)
+                                    onSave(trimmed, categoryId, finalRem, strongAlert, pinned, planScope, planTarget, false)
                                 }
                             },
                             enabled = text.isNotBlank() && !isClosing,

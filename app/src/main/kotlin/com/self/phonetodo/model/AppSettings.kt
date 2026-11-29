@@ -30,6 +30,11 @@ data class AppSettings(
     // Digital awareness soft thresholds
     val dailyUnlockWarningThreshold: Int = 40,
     val dailyScreenMinutesWarningThreshold: Int = 180,
+    // Memo tidy reminders
+    val memoTidyEnabled: Boolean = true,
+    val memoTidyThreshold: Int = 20,
+    val memoTidyMaxDays: Int = 7,
+    val memoLastRemindedDay: String = "",
     // GitHub Releases self-update repository ("owner/repo")
     val githubUpdateRepo: String = "haaharden/phone-todo",
     // GitHub private repository sync settings ("owner/repo")

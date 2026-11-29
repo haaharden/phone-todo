@@ -1,5 +1,6 @@
 package com.self.phonetodo.domain
 
+import com.self.phonetodo.model.PlanScope
 import com.self.phonetodo.model.Reminder
 import com.self.phonetodo.model.Repeat
 import com.self.phonetodo.model.RepeatKind
@@ -104,31 +105,38 @@ object ReminderCalculator {
 
     /**
      * True if a pending todo originated strictly before today (00:00 local time):
-     * either its reminder timestamp was before today, or (if unscheduled) it was created before today.
+     * - If it has a reminder, checks reminder display timestamp < startOfToday.
+     * - Explicitly planned BACKLOG / WEEK / MONTH todos (without overdue reminder) NEVER enter daily carryover.
+     * - Explicitly planned DAY todos enter carryover when planTarget < todayKey.
+     * - Legacy v3 todos (planScope == null) check createdAt < startOfToday.
      */
     fun isPastCarryover(todo: Todo, now: Long = System.currentTimeMillis()): Boolean {
         if (todo.done || todo.deletedAt != null) return false
         val localZone = ZoneId.systemDefault()
-        val startOfTodayMs = Instant.ofEpochMilli(now)
-            .atZone(localZone)
-            .toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(localZone).toLocalDate()
+        val startOfTodayMs = today
             .atStartOfDay(localZone)
             .toInstant()
             .toEpochMilli()
 
         val rem = todo.reminder
-        return if (rem != null) {
-            displayEpochMs(rem) < startOfTodayMs
-        } else {
-            todo.createdAt < startOfTodayMs
+        if (rem != null) {
+            return displayEpochMs(rem) < startOfTodayMs
+        }
+        return when (todo.planScope) {
+            PlanScope.BACKLOG, PlanScope.WEEK, PlanScope.MONTH -> false
+            PlanScope.DAY -> {
+                val target = todo.planTarget ?: return false
+                target < PlannerEngine.formatDayKey(today)
+            }
+            null -> todo.createdAt < startOfTodayMs
         }
     }
 
-    /** True if a pending todo belongs specifically to Today (not past carryover, not strictly future). */
+    /** True if a pending todo belongs specifically to Today (not past carryover, not strictly future or backlog). */
     fun isTodayOnlyTodo(todo: Todo, now: Long = System.currentTimeMillis()): Boolean {
         if (todo.done || todo.deletedAt != null) return false
         if (isPastCarryover(todo, now)) return false
-        if (todo.pinned) return true
 
         val localZone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(now).atZone(localZone).toLocalDate()
@@ -138,8 +146,16 @@ object ReminderCalculator {
         if (rem != null) {
             return isFiredOrOverdue(rem, now) || displayEpochMs(rem) <= endOfTodayMs
         }
-        val createdDate = Instant.ofEpochMilli(todo.createdAt).atZone(localZone).toLocalDate()
-        return createdDate == today
+        if (todo.planScope == PlanScope.BACKLOG) return false
+        if (todo.pinned) return true
+        return when (todo.planScope) {
+            PlanScope.DAY -> todo.planTarget == PlannerEngine.formatDayKey(today)
+            PlanScope.WEEK, PlanScope.MONTH, PlanScope.BACKLOG -> false
+            null -> {
+                val createdDate = Instant.ofEpochMilli(todo.createdAt).atZone(localZone).toLocalDate()
+                createdDate == today
+            }
+        }
     }
 
     /** Total items shown in the focused "今日待办" tab (Past carryover + Today). */
@@ -150,12 +166,16 @@ object ReminderCalculator {
     fun pastUnscheduledLabel(todo: Todo, now: Long = System.currentTimeMillis()): String {
         val localZone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(now).atZone(localZone).toLocalDate()
-        val createdDate = Instant.ofEpochMilli(todo.createdAt).atZone(localZone).toLocalDate()
-        val days = ChronoUnit.DAYS.between(createdDate, today).coerceAtLeast(1)
+        val refDate = if (todo.planScope == PlanScope.DAY && !todo.planTarget.isNullOrBlank()) {
+            PlannerEngine.parseDayKey(todo.planTarget)
+        } else {
+            Instant.ofEpochMilli(todo.createdAt).atZone(localZone).toLocalDate()
+        }
+        val days = ChronoUnit.DAYS.between(refDate, today).coerceAtLeast(1)
         return when {
             days == 1L -> "昨天未完成"
             days <= 14L -> "${days}天前"
-            else -> "${createdDate.monthValue}/${createdDate.dayOfMonth}"
+            else -> "${refDate.monthValue}/${refDate.dayOfMonth}"
         }
     }
 

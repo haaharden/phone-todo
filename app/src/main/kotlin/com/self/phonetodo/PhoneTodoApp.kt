@@ -5,6 +5,7 @@ import androidx.glance.appwidget.updateAll
 import com.self.phonetodo.data.SettingsRepository
 import com.self.phonetodo.data.TodoRepository
 import com.self.phonetodo.data.UsageRepository
+import com.self.phonetodo.domain.PlannerEngine
 import com.self.phonetodo.model.PhoneTodoRuntimeHost
 import com.self.phonetodo.model.Todo
 import com.self.phonetodo.model.UsageOverview
@@ -112,6 +113,26 @@ class PhoneTodoApp : Application(), PhoneTodoRuntimeHost {
     override fun onPeriodicTick() {
         usageRepository.refresh()
         reminderScheduler.syncAll(fireMissed = true)
+        checkMemoTidyReminder()
+    }
+
+    fun checkMemoTidyReminder(nowMs: Long = System.currentTimeMillis()) {
+        val s = settingsRepository.settings.value
+        val data = todoRepository.data.value
+        val today = PlannerEngine.todayDayKey(nowMs)
+        val status = PlannerEngine.evaluateMemoTidy(
+            activeMemos = data.activeMemos(),
+            memoLastTidiedAt = data.memoLastTidiedAt,
+            enabled = s.memoTidyEnabled,
+            threshold = s.memoTidyThreshold,
+            maxDays = s.memoTidyMaxDays,
+            lastRemindedDay = s.memoLastRemindedDay,
+            nowMs = nowMs,
+        )
+        if (status.needsTidy && !status.snoozedToday) {
+            NotificationHelper.showMemoTidyNotification(this, status.bannerTitle, status.bannerSubtitle)
+            settingsRepository.update { it.copy(memoLastRemindedDay = today) }
+        }
     }
 
     override fun refreshUsageOverview(nowMs: Long): UsageOverview =

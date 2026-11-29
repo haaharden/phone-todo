@@ -145,6 +145,93 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
+            // 0. Memo Tidy Rules (concise, plain-language settings)
+            SettingsGroup(title = "碎碎念与收纳") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("开启收纳提醒", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "碎碎念攒多或太久未整理时提醒你归档",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.memoTidyEnabled,
+                        onCheckedChange = { enabled ->
+                            actions.onUpdateSettings { it.copy(memoTidyEnabled = enabled) }
+                        },
+                        colors = sleekSwitchColors(),
+                    )
+                }
+
+                if (settings.memoTidyEnabled) {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("膨胀提醒条数", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "未收纳碎碎念达到该数量即提醒整理",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = "${settings.memoTidyThreshold} 条",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Slider(
+                            value = settings.memoTidyThreshold.toFloat(),
+                            onValueChange = { v ->
+                                actions.onUpdateSettings { it.copy(memoTidyThreshold = v.roundToInt().coerceIn(5, 100)) }
+                            },
+                            valueRange = 5f..100f,
+                        )
+                    }
+
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column {
+                            Text("最长提醒周期", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                "未满条数上限时，超过该天数也提醒一次",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                3 to "3天",
+                                7 to "1周",
+                                14 to "2周",
+                                30 to "1月",
+                                0 to "关闭",
+                            ).forEach { (days, label) ->
+                                FilterChip(
+                                    selected = settings.memoTidyMaxDays == days,
+                                    onClick = {
+                                        actions.onUpdateSettings { it.copy(memoTidyMaxDays = days) }
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Xiaomi HyperOS Keep-alive & Permissions
             SettingsGroup(
                 title = if (XiaomiPermissionHelper.isXiaomiDevice()) {

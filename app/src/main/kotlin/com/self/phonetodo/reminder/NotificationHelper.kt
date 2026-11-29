@@ -29,6 +29,7 @@ object NotificationHelper {
 
     private const val LEGACY_NOTIFICATION_ID_FOREGROUND = 1001
     const val NOTIFICATION_ID_UNLOCK_FALLBACK = 1002
+    const val NOTIFICATION_ID_MEMO_TIDY = 1004
     private const val BRAND_COLOR = 0xFF0F6B5B.toInt()
     internal const val STRONG_ALERT_MAX_DELAY_MS = 30 * 60_000L
 
@@ -300,6 +301,32 @@ object NotificationHelper {
                 mainHandler.postDelayed(launchAction, launchDelayMs)
             }
         }
+    }
+
+    fun showMemoTidyNotification(context: Context, title: String, body: String) {
+        val appCtx = context.applicationContext
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = PendingIntent.getActivity(
+            appCtx,
+            NOTIFICATION_ID_MEMO_TIDY,
+            Intent().apply {
+                setClassName(appCtx.packageName, PhoneTodoComponentNames.MAIN_ACTIVITY)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(PhoneTodoComponentNames.EXTRA_OPEN_TAB, "memos")
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(appCtx, CHANNEL_REMINDER)
+            .setSmallIcon(R.drawable.ic_stat_phonetodo)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+        runCatching { nm.notify(NOTIFICATION_ID_MEMO_TIDY, builder.build()) }
     }
 
     fun sendTestNotification(context: Context, strong: Boolean) {
